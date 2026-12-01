@@ -109,6 +109,59 @@ rewrite_list_without_pkg() {
   write_file_atomic "$src" "$out" 0644
 }
 
+rewrite_list_batch() {
+  src="$1"
+  op="$2"
+  tgt_file="$3"
+  [ -s "$tgt_file" ] || return 0
+  ensure_state_dir || return 1
+
+  tmp="${src}.tmp.$$"
+  if [ -r "$src" ]; then
+    if ! run_awk -v op="$op" '
+      NR == FNR {
+        if ($0 != "" && !tseen[$0]++) {
+          tmap[$0] = 1
+          torder[++tcnt] = $0
+        }
+        next
+      }
+      {
+        raw = $0
+        gsub(/\r/, "", raw)
+        trimmed = raw
+        sub(/^[ \t]+/, "", trimmed)
+        sub(/[ \t]+$/, "", trimmed)
+        if (trimmed in tmap) next
+        print raw
+      }
+      END {
+        if (op == "add") {
+          for (i = 1; i <= tcnt; i++) print torder[i]
+        }
+      }
+    ' "$tgt_file" "$src" > "$tmp" 2>/dev/null; then
+      rm -f "$tmp"
+      return 1
+    fi
+  elif [ "$op" = "add" ]; then
+    if ! run_awk '$0 != "" && !seen[$0]++ { print }' "$tgt_file" > "$tmp" 2>/dev/null; then
+      rm -f "$tmp"
+      return 1
+    fi
+  else
+    rm -f "$tmp"
+    return 0
+  fi
+
+  if [ ! -s "$tmp" ]; then
+    rm -f "$tmp" "$src"
+    return 0
+  fi
+  chmod 0644 "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$src"
+}
+
 emit_provider_scope() {
   prov="$1"
   if [ -z "$prov" ]; then
@@ -389,6 +442,62 @@ case "$cmd" in
     esac
     ;;
 
+  set-apps)
+    mode="${2:-}"
+    case "$mode" in
+      default|full|stealth) ;;
+      *) echo "invalid mode: $mode" >&2; exit 2 ;;
+    esac
+    ensure_state_dir || exit 1
+    batch_tmp="$STATE_DIR/.batch.tmp.$$"
+    cleanup_batch() { rm -f "$batch_tmp"; }
+    trap cleanup_batch EXIT HUP INT TERM
+
+    if [ "$#" -ge 3 ]; then
+      shift 2
+      printf '%s\n' "$@"
+    else
+      cat
+    fi | run_awk -v mode="$mode" '
+      {
+        p = $0
+        gsub(/\r/, "", p)
+        sub(/^[ \t]+/, "", p)
+        sub(/[ \t]+$/, "", p)
+        if (p == "") next
+        if (length(p) > 192 || index(p, ".") == 0 ||
+            substr(p, 1, 1) == "." || substr(p, length(p), 1) == "." ||
+            index(p, "..") > 0 || p !~ /^[A-Za-z0-9._-]+$/) {
+          printf "invalid package: %s\n", p > "/dev/stderr"
+          exit 2
+        }
+        if (mode != "default" && p == "com.google.android.gms.unstable") next
+        if (!seen[p]++) print p
+      }
+    ' > "$batch_tmp"
+    rc=$?
+    [ "$rc" -eq 0 ] || exit "$rc"
+
+    if [ -s "$batch_tmp" ]; then
+      case "$mode" in
+        default)
+          rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
+          ;;
+        full)
+          rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$FULL_LIST" "add" "$batch_tmp" || exit 1
+          ;;
+        stealth)
+          rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$STEALTH_LIST" "add" "$batch_tmp" || exit 1
+          ;;
+      esac
+    fi
+    rm -f "$batch_tmp"
+    trap - EXIT HUP INT TERM
+    ;;
+
   set-conf)
     sync_omk="${2:-}"
     protect_gms="${3:-}"
@@ -467,7 +576,7 @@ debug=${debug}
     ;;
 
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-conf|hot-apply|scan-apps|restart-app|read-log|clear-log}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|hot-apply|scan-apps|restart-app|read-log|clear-log}" >&2
     exit 2
     ;;
 esac

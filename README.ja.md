@@ -19,7 +19,7 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 - **検出アプリへのフック痕跡ゼロ**
   環境検出系アプリや一般のサードパーティ製アプリに対しては、ブート時の `resetprop -n` と OMK 同期のみで整合を取り、Zygisk モジュール自体は `DLCLOSE_MODULE_LIBRARY` により即座にメモリからアンロードします。
 - **WebUI 内蔵（KernelSU / APatch / WebUI-X 対応）**
-  ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、個別復元リスト（`user_full.list` / `user_stealth.list`）の切り替え、Keystore スコープ確認、`user.conf` 設定変更、即時再適用（Hot Apply）、およびログ確認を行えます。
+  ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、個別・一括複数選択（すべて選択 / 選択反転 / 解除）による復元リスト（`user_full.list` / `user_stealth.list`）の切り替え、Keystore スコープ確認、`user.conf` 設定変更、即時再適用（Hot Apply）、およびログ確認を行えます。
 
 ## 背景と解決する課題
 

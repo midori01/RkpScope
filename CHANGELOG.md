@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- Added WebUI **Multi-select** mode in the Apps tab with **Select All** (across the entire active filter/search result), **Invert** selection, and **Clear** controls, plus a contextual bottom action bar to batch-apply `Full (Google)`, `Stealth (Java)`, or `Default` in one operation.
+- Added atomic batch `set-apps` command to `webui_ctrl.sh` with package validation, deduplication, and protection against modifying locked Play Integrity workers (`com.google.android.gms.unstable`), plus confirmation prompts in WebUI when batch selections include detectors, Keystore-scoped apps, or GMS/Pixel protected rules.
+
 ## 1.1.0
 
 - Added built-in KernelSU / APatch / WebUI-X Material You WebUI (`webroot/` + `webui_ctrl.sh`) supporting English and Japanese.

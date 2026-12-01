@@ -67,7 +67,24 @@
       heroInactive: "No active RKP map[3] manufacturer",
       heroHeadline: (rkp, stock) => `${rkp || "-"} RKP -> Stock ${stock || "-"}`,
       appsCount: (shown, total) => `Showing ${shown} of ${total} apps (tap any app to configure)`,
+      appsCountBatch: (shown, total) => `Showing ${shown} of ${total} apps (tap card to select)`,
       showMore: "Show more apps",
+      batchMode: "Multi-select",
+      batchDone: "Done",
+      batchCount: (sel, eligible) => `${sel} selected · ${eligible} in filter`,
+      selectAll: "Select All",
+      invertSelection: "Invert",
+      clearSelection: "Clear",
+      batchFull: "Full (Google)",
+      batchStealth: "Stealth (Java)",
+      batchDefault: "Default",
+      confirmBatchRisk: (total, mode, detCnt, scopeCnt, protCnt) =>
+        `Apply "${mode}" to ${total} app(s)?\n\nIncludes ${detCnt} detector(s), ${scopeCnt} Keystore-scoped app(s), and ${protCnt} GMS/Pixel protected app(s). Overriding those can cause attestation or Play Integrity mismatches. Continue?`,
+      confirmBatchPlain: (total, mode, sysCnt) =>
+        sysCnt > 0
+          ? `Apply "${mode}" to ${total} app(s), including ${sysCnt} system app(s)?`
+          : `Apply "${mode}" to ${total} selected app(s)?`,
+      toastBatchSaved: (total, mode) => `Updated ${total} app(s) -> ${mode}. Force-stop changed apps to apply.`,
       rootBannerTitle: "Root manager shows spoofed brand?",
       rootBannerDesc: (pkgs) => `Restore stock OEM display in: ${pkgs}`,
       rootBannerBtn: "Restore Google",
@@ -159,7 +176,24 @@
       heroInactive: "有効な RKP map[3] が見つかりません",
       heroHeadline: (rkp, stock) => `RKP: ${rkp || "-"} / 純正: ${stock || "-"}`,
       appsCount: (shown, total) => `${total} 件中 ${shown} 件を表示（タップして個別設定）`,
+      appsCountBatch: (shown, total) => `${total} 件中 ${shown} 件を表示（タップして選択）`,
       showMore: "さらに表示",
+      batchMode: "一括選択",
+      batchDone: "完了",
+      batchCount: (sel, eligible) => `${sel} 件選択中（対象 ${eligible} 件）`,
+      selectAll: "すべて選択",
+      invertSelection: "選択反転",
+      clearSelection: "選択解除",
+      batchFull: "完全復元 (Full)",
+      batchStealth: "Javaのみ (Stealth)",
+      batchDefault: "既定に戻す",
+      confirmBatchRisk: (total, mode, detCnt, scopeCnt, protCnt) =>
+        `${total} 件のアプリに「${mode}」を一括適用しますか？\n\n検出アプリ ${detCnt} 件・Keystore スコープ対象 ${scopeCnt} 件・GMS/Pixel 保護対象 ${protCnt} 件が含まれています。これらを上書きすると構成証明の不整合を招く恐れがあります。続行しますか？`,
+      confirmBatchPlain: (total, mode, sysCnt) =>
+        sysCnt > 0
+          ? `システムアプリ ${sysCnt} 件を含む ${total} 件に「${mode}」を適用しますか？`
+          : `選択中の ${total} 件に「${mode}」を適用しますか？`,
+      toastBatchSaved: (total, mode) => `${total} 件を ${mode} に更新しました。対象アプリを再起動すると反映されます。`,
       rootBannerTitle: "Root 管理アプリの表示名が変化していますか？",
       rootBannerDesc: (pkgs) => `純正表示へ戻す候補: ${pkgs}`,
       rootBannerBtn: "Google に戻す",
@@ -230,6 +264,9 @@
     filter: "all",
     search: "",
     renderLimit: 80,
+    multiSelect: false,
+    batchBusy: false,
+    selectedPkgs: new Set(),
     activePkg: null,
     snapshot: {
       modprop: {},
@@ -293,6 +330,20 @@
     const script = `${state.modDir}/webui_ctrl.sh`;
     const quoted = args.map(shellQuote).join(" ");
     return `RKP_MODDIR=${shellQuote(state.modDir)} sh ${shellQuote(script)} ${quoted}`;
+  }
+
+  function batchCtrlCmd(mode, pkgs) {
+    const valid = [];
+    for (const raw of pkgs) {
+      const p = String(raw || "").trim();
+      if (!p || p.length > 192 || p.includes("..") || p.startsWith(".") || p.endsWith(".") ||
+          !p.includes(".") || !/^[A-Za-z0-9._-]+$/.test(p)) {
+        throw new Error(`Invalid package name: ${p}`);
+      }
+      valid.push(p);
+    }
+    const script = `${state.modDir}/webui_ctrl.sh`;
+    return `RKP_MODDIR=${shellQuote(state.modDir)} sh ${shellQuote(script)} set-apps ${shellQuote(mode)} <<'__RKP_BATCH__'\n${valid.join("\n")}\n__RKP_BATCH__`;
   }
 
   function showToast(msg) {
@@ -528,7 +579,7 @@
     const rkp = s.runtime.rkp_mfr || "";
     const stock = s.runtime.stock_mfr || "";
 
-    document.getElementById("version-badge").textContent = s.modprop.version ? `v${s.modprop.version}` : "v1.1.0";
+    document.getElementById("version-badge").textContent = s.modprop.version ? `v${s.modprop.version}` : "v1.2.0";
     document.getElementById("lang-btn").textContent = state.lang === "ja" ? "日本語" : "EN";
     document.getElementById("header-status-line").textContent = window.ksu
       ? `${s.runtime.provider || "auto"} · ${active ? strings.active : strings.inactive}`
@@ -636,23 +687,116 @@
     return list;
   }
 
+  function makeCheckIconSvg() {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("width", "14");
+    svg.setAttribute("height", "14");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "3");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+    const poly = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    poly.setAttribute("points", "20 6 9 17 4 12");
+    svg.appendChild(poly);
+    return svg;
+  }
+
+  function renderBatchControls(filteredOpt) {
+    const strings = t();
+    if (state.tab !== "apps" && state.multiSelect) {
+      state.multiSelect = false;
+    }
+    const inAppsMulti = state.multiSelect && state.tab === "apps";
+    const batchBtn = document.getElementById("btn-batch-mode");
+    batchBtn.textContent = inAppsMulti ? strings.batchDone : strings.batchMode;
+    batchBtn.classList.toggle("active", inAppsMulti);
+
+    document.getElementById("batch-bar").classList.toggle("hidden", !inAppsMulti);
+    document.getElementById("batch-action-bar").classList.toggle("hidden", !inAppsMulti);
+    document.querySelector(".bottom-nav").classList.toggle("hidden", inAppsMulti);
+
+    if (!inAppsMulti) return;
+
+    const filtered = filteredOpt || getFilteredPackages();
+    let eligible = 0;
+    for (const item of filtered) {
+      if (!item.info.isLocked) eligible++;
+    }
+    document.getElementById("batch-count").textContent = strings.batchCount(state.selectedPkgs.size, eligible);
+    document.getElementById("btn-select-all").textContent = strings.selectAll;
+    document.getElementById("btn-invert-sel").textContent = strings.invertSelection;
+    document.getElementById("btn-clear-sel").textContent = strings.clearSelection;
+
+    const fullBtn = document.getElementById("btn-batch-full");
+    const stealthBtn = document.getElementById("btn-batch-stealth");
+    const defaultBtn = document.getElementById("btn-batch-default");
+    fullBtn.textContent = strings.batchFull;
+    stealthBtn.textContent = strings.batchStealth;
+    defaultBtn.textContent = strings.batchDefault;
+
+    const noneSelected = state.selectedPkgs.size === 0 || state.batchBusy;
+    fullBtn.disabled = noneSelected;
+    stealthBtn.disabled = noneSelected;
+    defaultBtn.disabled = noneSelected;
+    document.getElementById("btn-select-all").disabled = state.batchBusy || eligible === 0;
+    document.getElementById("btn-invert-sel").disabled = state.batchBusy || eligible === 0;
+    document.getElementById("btn-clear-sel").disabled = state.batchBusy || state.selectedPkgs.size === 0;
+  }
+
+  function updateSelectionVisuals() {
+    const cards = document.querySelectorAll("#apps-list .app-card");
+    for (const card of cards) {
+      const pkg = card.dataset.pkg;
+      const selected = Boolean(state.multiSelect && pkg && state.selectedPkgs.has(pkg));
+      card.classList.toggle("is-selected", selected);
+      if (state.multiSelect) {
+        card.setAttribute("aria-pressed", selected ? "true" : "false");
+        const box = card.querySelector(".app-check");
+        if (box) {
+          box.textContent = "";
+          if (selected) box.appendChild(makeCheckIconSvg());
+        }
+      }
+    }
+  }
+
   function renderAppsList() {
     const strings = t();
     const rkp = state.snapshot.runtime.rkp_mfr || "RKP";
     const filtered = getFilteredPackages();
     const visible = filtered.slice(0, state.renderLimit);
 
-    document.getElementById("apps-summary").textContent = strings.appsCount(visible.length, filtered.length);
+    document.getElementById("apps-summary").textContent = state.multiSelect
+      ? strings.appsCountBatch(visible.length, filtered.length)
+      : strings.appsCount(visible.length, filtered.length);
+    renderBatchControls(filtered);
 
     const container = document.getElementById("apps-list");
     container.textContent = "";
 
     const frag = document.createDocumentFragment();
     for (const { pkgObj, info } of visible) {
+      const isSelected = state.multiSelect && !info.isLocked && state.selectedPkgs.has(pkgObj.packageName);
       const card = document.createElement("button");
       card.type = "button";
-      card.className = `app-card${info.customMode !== "default" ? " is-custom" : ""}`;
-      card.onclick = () => openSheet(pkgObj);
+      card.dataset.pkg = pkgObj.packageName;
+      card.className = `app-card${info.customMode !== "default" ? " is-custom" : ""}${isSelected ? " is-selected" : ""}`;
+      if (state.multiSelect) {
+        card.disabled = info.isLocked;
+        card.setAttribute("aria-pressed", isSelected ? "true" : "false");
+        card.onclick = () => {
+          if (info.isLocked || state.batchBusy) return;
+          if (state.selectedPkgs.has(pkgObj.packageName)) state.selectedPkgs.delete(pkgObj.packageName);
+          else state.selectedPkgs.add(pkgObj.packageName);
+          updateSelectionVisuals();
+          renderBatchControls();
+        };
+      } else {
+        card.onclick = () => openSheet(pkgObj);
+      }
 
       card.appendChild(createAppIcon(pkgObj.packageName, pkgObj.appLabel));
 
@@ -697,6 +841,13 @@
 
       body.append(title, pkgLine, badges);
       card.appendChild(body);
+      if (state.multiSelect) {
+        const chk = document.createElement("span");
+        chk.className = "app-check";
+        chk.setAttribute("aria-hidden", "true");
+        if (isSelected) chk.appendChild(makeCheckIconSvg());
+        card.appendChild(chk);
+      }
       frag.appendChild(card);
     }
     container.appendChild(frag);
@@ -880,6 +1031,64 @@
     }
   }
 
+  async function applyBatchMode(mode) {
+    if (state.batchBusy) return;
+    const strings = t();
+    const targets = Array.from(state.selectedPkgs).filter((pkg) => !LOCKED_PROCESSES.has(pkg));
+    if (targets.length === 0) return;
+
+    if (mode === "full" || mode === "stealth") {
+      const pkgMap = new Map(state.packages.map((p) => [p.packageName, p]));
+      let detectorCount = 0;
+      let inScopeCount = 0;
+      let protectedRuleCount = 0;
+      let systemCount = 0;
+
+      for (const pkg of targets) {
+        const obj = pkgMap.get(pkg);
+        if (obj && obj.isSystem) systemCount++;
+        if (DETECTOR_PACKAGES.has(pkg)) detectorCount++;
+        if (isPkgInProviderScope(pkg)) inScopeCount++;
+        if (state.snapshot.gmsRules.has(pkg) || state.snapshot.pixelRules.has(pkg) || CRITICAL_SYSTEM.has(pkg)) {
+          protectedRuleCount++;
+        }
+      }
+
+      if (detectorCount > 0 || inScopeCount > 0 || protectedRuleCount > 0) {
+        if (!window.confirm(strings.confirmBatchRisk(targets.length, mode, detectorCount, inScopeCount, protectedRuleCount))) {
+          return;
+        }
+      } else if (systemCount > 0 || targets.length >= 20) {
+        if (!window.confirm(strings.confirmBatchPlain(targets.length, mode, systemCount))) {
+          return;
+        }
+      }
+    }
+
+    state.batchBusy = true;
+    renderBatchControls();
+    try {
+      if (window.ksu) {
+        await execRoot(batchCtrlCmd(mode, targets));
+      }
+      for (const pkg of targets) {
+        state.snapshot.fullSet.delete(pkg);
+        state.snapshot.stealthSet.delete(pkg);
+        if (mode === "full") state.snapshot.fullSet.add(pkg);
+        else if (mode === "stealth") state.snapshot.stealthSet.add(pkg);
+      }
+      state.multiSelect = false;
+      state.selectedPkgs.clear();
+      renderAll();
+      showToast(strings.toastBatchSaved(targets.length, mode));
+    } catch (err) {
+      showToast(strings.toastError(err.message));
+    } finally {
+      state.batchBusy = false;
+      renderBatchControls();
+    }
+  }
+
   async function refreshAll(withLogs) {
     try {
       if (window.ksu) {
@@ -894,6 +1103,12 @@
       }
       if (state.packages.length === 0) {
         state.packages = await loadPackages();
+      }
+      if (state.selectedPkgs.size > 0) {
+        const available = new Set(state.packages.map((p) => p.packageName));
+        for (const pkg of Array.from(state.selectedPkgs)) {
+          if (!available.has(pkg) || LOCKED_PROCESSES.has(pkg)) state.selectedPkgs.delete(pkg);
+        }
       }
       let compLog = "";
       if (withLogs && window.ksu) {
@@ -927,8 +1142,13 @@
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.onclick = async () => {
         state.tab = btn.dataset.tab;
+        if (state.tab !== "apps" && state.multiSelect) {
+          state.multiSelect = false;
+          state.selectedPkgs.clear();
+        }
         document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b === btn));
         document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${state.tab}`));
+        renderBatchControls();
         if (state.tab === "settings" && window.ksu) {
           const comp = await execRoot(ctrlCmd(["read-log"])).catch(() => "");
           renderSettingsAndLogs(comp);
@@ -972,6 +1192,48 @@
       state.renderLimit += 100;
       renderAppsList();
     };
+
+    document.getElementById("btn-batch-mode").onclick = () => {
+      if (state.batchBusy) return;
+      state.multiSelect = !state.multiSelect;
+      if (state.multiSelect) {
+        closeSheet();
+      } else {
+        state.selectedPkgs.clear();
+      }
+      renderAppsList();
+    };
+
+    document.getElementById("btn-select-all").onclick = () => {
+      if (state.batchBusy) return;
+      for (const { pkgObj, info } of getFilteredPackages()) {
+        if (!info.isLocked) state.selectedPkgs.add(pkgObj.packageName);
+      }
+      updateSelectionVisuals();
+      renderBatchControls();
+    };
+
+    document.getElementById("btn-invert-sel").onclick = () => {
+      if (state.batchBusy) return;
+      for (const { pkgObj, info } of getFilteredPackages()) {
+        if (info.isLocked) continue;
+        if (state.selectedPkgs.has(pkgObj.packageName)) state.selectedPkgs.delete(pkgObj.packageName);
+        else state.selectedPkgs.add(pkgObj.packageName);
+      }
+      updateSelectionVisuals();
+      renderBatchControls();
+    };
+
+    document.getElementById("btn-clear-sel").onclick = () => {
+      if (state.batchBusy) return;
+      state.selectedPkgs.clear();
+      updateSelectionVisuals();
+      renderBatchControls();
+    };
+
+    document.getElementById("btn-batch-full").onclick = () => applyBatchMode("full");
+    document.getElementById("btn-batch-stealth").onclick = () => applyBatchMode("stealth");
+    document.getElementById("btn-batch-default").onclick = () => applyBatchMode("default");
 
     document.getElementById("root-banner-action").onclick = async () => {
       try {

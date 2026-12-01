@@ -293,4 +293,32 @@ chmod +x "$TMP/bin/pm"
 pkgs_legacy="$(PATH="$TMP/bin:$PATH" ctrl list-pkgs)"
 printf '%s\n' "$pkgs_legacy" | grep -qxF "$(printf 'com.example.legacy\t0\t')" || { echo "FAIL: list-pkgs fallback" >&2; exit 1; }
 
+# 9. WebUI batch set-apps (stdin batch, positional batch, locked worker guard, invalid rejection)
+rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list"
+printf 'com.example.a\r\ncom.example.b\ncom.example.a\ncom.google.android.gms.unstable\n' | ctrl set-apps full
+[ "$(wc -l < "$TMP/state/user_full.list")" -eq 2 ] || { echo "FAIL: set-apps full line count" >&2; exit 1; }
+grep -qxF "com.example.a" "$TMP/state/user_full.list" || { echo "FAIL: set-apps full missing a" >&2; exit 1; }
+grep -qxF "com.example.b" "$TMP/state/user_full.list" || { echo "FAIL: set-apps full missing b" >&2; exit 1; }
+! grep -qxF "com.google.android.gms.unstable" "$TMP/state/user_full.list" || { echo "FAIL: set-apps added locked worker" >&2; exit 1; }
+
+ctrl set-apps stealth com.example.b com.example.c
+grep -qxF "com.example.a" "$TMP/state/user_full.list" || { echo "FAIL: set-apps stealth removed unrelated a" >&2; exit 1; }
+! grep -qxF "com.example.b" "$TMP/state/user_full.list" || { echo "FAIL: set-apps stealth stale full entry" >&2; exit 1; }
+grep -qxF "com.example.b" "$TMP/state/user_stealth.list" || { echo "FAIL: set-apps stealth missing b" >&2; exit 1; }
+grep -qxF "com.example.c" "$TMP/state/user_stealth.list" || { echo "FAIL: set-apps stealth missing c" >&2; exit 1; }
+
+ctrl set-apps default com.example.b com.example.c
+[ ! -f "$TMP/state/user_stealth.list" ] || { echo "FAIL: empty user_stealth.list should be removed" >&2; exit 1; }
+
+if printf 'com.example.ok\n../bad/pkg\n' | ctrl set-apps full 2>/dev/null; then
+  echo "FAIL: set-apps accepted invalid pkg" >&2
+  exit 1
+fi
+! grep -qxF "com.example.ok" "$TMP/state/user_full.list" || { echo "FAIL: set-apps mutated list on validation error" >&2; exit 1; }
+
+if [ -n "$(find "$TMP/state" -maxdepth 1 -name '.batch.tmp.*')" ]; then
+  echo "FAIL: leftover .batch.tmp file" >&2
+  exit 1
+fi
+
 echo "PASS: shell_parser_test"

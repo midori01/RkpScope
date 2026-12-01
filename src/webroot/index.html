@@ -16,7 +16,7 @@
       <div class="brand-wrap">
         <div class="brand-title-row">
           <h1>RKP Scope</h1>
-          <span id="version-badge" class="pill pill-tonal">v1.1.0</span>
+          <span id="version-badge" class="pill pill-tonal">v1.2.0</span>
         </div>
         <div id="header-status-line" class="subtitle">Loading runtime state...</div>
       </div>
@@ -72,7 +72,18 @@
           <button class="filter-chip" data-filter="system" type="button"></button>
         </div>
 
-        <div id="apps-summary" class="section-caption"></div>
+        <div class="apps-toolbar-row">
+          <div id="apps-summary" class="section-caption"></div>
+          <button id="btn-batch-mode" class="chip-btn" type="button"></button>
+        </div>
+        <div id="batch-bar" class="batch-bar hidden">
+          <span id="batch-count" class="batch-count"></span>
+          <div class="batch-bar-actions">
+            <button id="btn-select-all" class="chip-btn" type="button"></button>
+            <button id="btn-invert-sel" class="chip-btn" type="button"></button>
+            <button id="btn-clear-sel" class="chip-btn" type="button"></button>
+          </div>
+        </div>
         <div id="apps-list" class="apps-list"></div>
         <button id="load-more-btn" class="btn-outlined full-width hidden" type="button"></button>
       </section>
@@ -150,6 +161,12 @@
         <span data-i18n="navSettings">Settings</span>
       </button>
     </nav>
+
+    <div id="batch-action-bar" class="batch-action-bar hidden" role="toolbar">
+      <button id="btn-batch-full" class="btn-filled-sm" type="button"></button>
+      <button id="btn-batch-stealth" class="btn-tonal-sm" type="button"></button>
+      <button id="btn-batch-default" class="btn-outlined-sm" type="button"></button>
+    </div>
   </div>
 
   <!-- App Edit Bottom Sheet -->

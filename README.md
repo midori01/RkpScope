@@ -39,9 +39,10 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   Zygisk library calls `DLCLOSE_MODULE_LIBRARY` immediately without hooking.
 - **Built-in WebUI (KernelSU / APatch / WebUI-X)**: Material You WebUI (`webroot/`)
   to search installed apps (by app name, package name, or UID), manage
-  `user_full.list` / `user_stealth.list` overrides with Keystore scope badges
-  and detector warnings, toggle `user.conf`, trigger hot-apply, and view live
-  logs without editing files manually.
+  `user_full.list` / `user_stealth.list` overrides (single or batch multi-select
+  with Select All / Invert / Clear) with Keystore scope badges and detector
+  warnings, toggle `user.conf`, trigger hot-apply, and view live logs without
+  editing files manually.
 
 ## Why this is needed
 

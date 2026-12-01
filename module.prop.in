@@ -1,7 +1,7 @@
 id=rkp_scope
 name=RKP Scope
-version=1.1.0
-versionCode=10100
+version=1.2.0
+versionCode=10200
 author=Midori
 description=Aligns manufacturer props and OMK identity with active RKP keybox map[3], with Keystore scope-aware restoration for Google VPN, Magic Cue, and Pixel apps.
 updateJson=https://raw.githubusercontent.com/midori01/RkpScope/main/update.json
