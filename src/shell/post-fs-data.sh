@@ -59,6 +59,7 @@ CFG_SYNC_OMK=1
 CFG_PROTECT_GMS=1
 CFG_PROTECT_PIXEL=1
 CFG_SPOOF_VENDOR=0
+CFG_RESTORE_UNSCOPED=1
 CFG_DEBUG=0
 
 load_user_conf() {
@@ -70,6 +71,7 @@ load_user_conf() {
       protect_gms=0|protect_gms=1) CFG_PROTECT_GMS="${raw#*=}" ;;
       protect_pixel=0|protect_pixel=1) CFG_PROTECT_PIXEL="${raw#*=}" ;;
       spoof_vendor=0|spoof_vendor=1) CFG_SPOOF_VENDOR="${raw#*=}" ;;
+      restore_unscoped=0|restore_unscoped=1) CFG_RESTORE_UNSCOPED="${raw#*=}" ;;
       debug=0|debug=1) CFG_DEBUG="${raw#*=}" ;;
     esac
   done < "$CONF_FILE"
@@ -360,6 +362,7 @@ rkp_mfr=${rkp_mfr}
 stock_mfr=${stock_mfr}
 stock_attest_mfr=${stock_attest}
 spoof_vendor=${CFG_SPOOF_VENDOR}
+restore_unscoped=${CFG_RESTORE_UNSCOPED}
 debug=${CFG_DEBUG}
 "
   write_file_atomic "$STATE_FILE" "$body" 0644

@@ -29,11 +29,12 @@ int main() {
     char *dir = mkdtemp(dir_tmpl);
     assert(dir != nullptr);
 
-    char p_state[256], p_rules[256], p_full[256], p_stealth[256], p_log[256];
+    char p_state[256], p_state_default[256], p_rules[256], p_full[256], p_stealth[256], p_log[256];
     char p_omk_cfg[256], p_omk_cfg_rep[256], p_omk_inj[256], p_omk_inj_off[256];
     char p_omk_inj_nofilt[256], p_omk_inj_long[256], p_ts[256], p_tee[256], p_missing[256];
 
     snprintf(p_state, sizeof(p_state), "%s/runtime.state", dir);
+    snprintf(p_state_default, sizeof(p_state_default), "%s/runtime_default.state", dir);
     snprintf(p_rules, sizeof(p_rules), "%s/scope.rules", dir);
     snprintf(p_full, sizeof(p_full), "%s/user_full.list", dir);
     snprintf(p_stealth, sizeof(p_stealth), "%s/user_stealth.list", dir);
@@ -56,6 +57,7 @@ int main() {
         "stock_mfr=Google\n"
         "stock_attest_mfr=Google\n"
         "spoof_vendor=0\n"
+        "restore_unscoped=0\n"
         "debug=1\n");
 
     write_fixture(p_rules,
@@ -143,7 +145,18 @@ int main() {
     assert(strcmp(snap.stock_mfr, "Google") == 0);
     assert(strcmp(snap.stock_attest_mfr, "Google") == 0);
     assert(!snap.spoof_vendor);
+    assert(!snap.restore_unscoped);
     assert(snap.debug);
+
+    write_fixture(p_state_default,
+        "version=1\n"
+        "active=1\n"
+        "provider=omk\n"
+        "rkp_mfr=Xiaomi\n"
+        "stock_mfr=Google\n");
+    RuntimeSnapshot default_snap{};
+    assert(rkp_scope::load_runtime_snapshot(p_state_default, &default_snap));
+    assert(default_snap.restore_unscoped);
 
     // 1. Detectors and Play Integrity workers pass through untouched
     PolicyDecision d_duck = rkp_scope::evaluate_process("com.eltavine.duckdetector", paths, snap);
@@ -226,7 +239,58 @@ int main() {
     assert(rkp_scope::evaluate_process("com.google.android.apps.privacy.wildlife", paths, inactive_snap).mode ==
            static_cast<uint8_t>(InterceptMode::Unchanged));
 
-    // 10. PropertyOverlay table resolution
+    // 10. Keystore-synced inverse restore (restore_unscoped = 1)
+    RuntimeSnapshot synced_snap = snap;
+    synced_snap.restore_unscoped = true;
+
+    // App outside OMK scoop restores both prop and attest to stock Google
+    PolicyDecision d_mgr = rkp_scope::evaluate_process("com.midori.supermanager", paths, synced_snap);
+    assert(d_mgr.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_mgr.prop_mfr, "Google") == 0);
+    assert(strcmp(d_mgr.attest_mfr, "Google") == 0);
+
+    // GMS Phenotype STILL keeps RKP attestation manufacturer while restoring display mfr
+    PolicyDecision d_sync_gms = rkp_scope::evaluate_process("com.google.android.gms", paths, synced_snap);
+    assert(d_sync_gms.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_sync_gms.prop_mfr, "Google") == 0);
+    assert(d_sync_gms.attest_mfr[0] == '\0');
+
+    // In-scope Pixel app STILL keeps RKP attestation manufacturer
+    PolicyDecision d_sync_sub = rkp_scope::evaluate_process("com.google.android.apps.pixel.subzero", paths, synced_snap);
+    assert(d_sync_sub.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_sync_sub.prop_mfr, "Google") == 0);
+    assert(d_sync_sub.attest_mfr[0] == '\0');
+
+    // Out-of-scope Pixel app restores both
+    PolicyDecision d_sync_vpn = rkp_scope::evaluate_process("com.google.android.apps.privacy.wildlife", paths, synced_snap);
+    assert(d_sync_vpn.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_sync_vpn.prop_mfr, "Google") == 0);
+    assert(strcmp(d_sync_vpn.attest_mfr, "Google") == 0);
+
+    // Play Integrity / DroidGuard workers remain strictly untouched
+    assert(rkp_scope::evaluate_process("com.google.android.gms.unstable", paths, synced_snap).mode ==
+           static_cast<uint8_t>(InterceptMode::Unchanged));
+    assert(rkp_scope::evaluate_process("com.google.android.gms:snet", paths, synced_snap).mode ==
+           static_cast<uint8_t>(InterceptMode::Unchanged));
+
+    // WebView / Chrome isolated sandboxed renderers stay untouched
+    assert(rkp_scope::evaluate_process("com.android.chrome:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0", paths, synced_snap).mode ==
+           static_cast<uint8_t>(InterceptMode::Unchanged));
+
+    // TrickyStore in-scope vs out-of-scope with restore_unscoped = 1
+    RuntimeSnapshot synced_ts = ts_snap;
+    synced_ts.restore_unscoped = true;
+    assert(rkp_scope::evaluate_process("com.midori.supermanager", paths, synced_ts).mode ==
+           static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(rkp_scope::evaluate_process("com.google.android.gms", paths, synced_ts).attest_mfr[0] == '\0');
+
+    // Missing injector/target fails closed (never strips RKP identity if scope file vanished)
+    StatePaths missing_paths = paths;
+    missing_paths.omk_injector = p_missing;
+    assert(rkp_scope::evaluate_process("com.midori.supermanager", missing_paths, synced_snap).mode ==
+           static_cast<uint8_t>(InterceptMode::Unchanged));
+
+    // 11. PropertyOverlay table resolution
     PropertyOverlay overlay;
     overlay.configure(d_gms.prop_mfr, d_gms.attest_mfr, (d_gms.flags & rkp_scope::kFlagOverrideVendor) != 0);
     assert(strcmp(overlay.resolve("ro.product.manufacturer"), "Google") == 0);
@@ -241,6 +305,7 @@ int main() {
     assert(overlay.resolve("ro.product.model") == nullptr);
 
     unlink(p_state);
+    unlink(p_state_default);
     unlink(p_rules);
     unlink(p_full);
     unlink(p_stealth);

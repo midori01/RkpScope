@@ -37,6 +37,11 @@ STRONG** through **Keystore scope-aware** per-process restoration.
 - **Zero Hook Footprint in Detectors**: Environment detectors receive global
   `resetprop -n` properties aligned with OMK `[device].manufacturer` and the
   Zygisk library calls `DLCLOSE_MODULE_LIBRARY` immediately without hooking.
+- **Built-in WebUI (KernelSU / APatch / WebUI-X)**: Material You WebUI (`webroot/`)
+  to search installed apps (by app name, package name, or UID), manage
+  `user_full.list` / `user_stealth.list` overrides with Keystore scope badges
+  and detector warnings, toggle `user.conf`, trigger hot-apply, and view live
+  logs without editing files manually.
 
 ## Why this is needed
 
@@ -106,7 +111,7 @@ services on Google Pixel devices:
 
 - `runtime.state`: active state snapshot read by the Zygisk companion.
 - `scope.rules`: auto-generated GMS/Pixel package rules refreshed at boot and install.
-- `user.conf` *(optional)*: `sync_omk=1`, `protect_gms=1`, `protect_pixel=1`, `spoof_vendor=0`, `debug=0`.
+- `user.conf` *(optional)*: `sync_omk=1`, `protect_gms=1`, `protect_pixel=1`, `restore_unscoped=1`, `spoof_vendor=0`, `debug=0`. With `restore_unscoped=1` (enabled by default), apps outside OMK `scoop` or TrickyStore / TEESimulator `target.txt` automatically restore stock OEM while Play Integrity workers and Pixel/GMS split rules remain protected; set `restore_unscoped=0` to keep unscoped third-party apps on the RKP manufacturer.
 - `user_full.list` *(optional)*: newline-separated package names for full native + Java stock restore.
 - `user_stealth.list` *(optional)*: newline-separated package names for Java `Build` field restore followed by immediate `dlclose`.
 - `companion.log` *(when `debug=1`)*: bounded Zygisk companion decision trace.
@@ -129,7 +134,7 @@ The build script executes C++ unit tests (`tests/native_policy_test.cpp`),
 shell DER/CBOR parser tests (`tests/shell_parser_test.sh`), shell syntax checks,
 ABI dependency audits (`DT_NEEDED` limited to `libdl.so`/`libm.so`/`libc.so`),
 and an on-device bionic `dlopen(RTLD_NOW)` smoke test before generating
-`dist/RKP-Scope-1.0.0.zip` and `dist/RKP-Scope-1.0.0.zip.sha256`.
+`dist/RKP-Scope-<version>.zip` and `dist/RKP-Scope-<version>.zip.sha256`.
 
 ## Credits & Acknowledgements
 

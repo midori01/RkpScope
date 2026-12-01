@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0
+
+- Added built-in KernelSU / APatch / WebUI-X Material You WebUI (`webroot/` + `webui_ctrl.sh`) supporting English and Japanese.
+- Manage per-app stock OEM overrides (`user_full.list` and `user_stealth.list`) visually with search by app name, package name, or UID (including `u0_a*` aliases), category filters, Keystore scope indicators, detector safety warnings, one-tap root manager restoration, and direct app force-stop.
+- Added WebUI Settings toggles for `user.conf` (`sync_omk`, `protect_gms`, `protect_pixel`, `restore_unscoped`, `spoof_vendor`, `debug`), live hot-apply, Pixel app scope rescanning, and live `status.log` / `companion.log` inspection.
+- Enabled `restore_unscoped=1` (**Restore all unscoped apps to stock OEM**) by default to automatically restore stock OEM for apps outside OMK `scoop` or TrickyStore / TEESimulator `target.txt` while keeping Play Integrity workers (`gms.unstable`), GMS Phenotype (`attest_mfr=RKP`), and in-scope Pixel apps protected.
+- Synchronized `companion.log` writes in `log_decision()` with a `pthread_mutex_t` guard for concurrent companion invocations.
+
 ## 1.0.0
 
 - Initial release with Keystore scope-aware OEM restoration via Zygisk companion and `libandroid_runtime.so` PLT proxy.

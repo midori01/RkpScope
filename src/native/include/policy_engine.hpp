@@ -1,5 +1,6 @@
 #pragma once
 
+#include <pthread.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <string.h>
@@ -43,6 +44,7 @@ struct RuntimeSnapshot {
     char stock_mfr[PROP_VALUE_MAX] = {0};
     char stock_attest_mfr[PROP_VALUE_MAX] = {0};
     bool spoof_vendor = false;
+    bool restore_unscoped = true;
     bool debug = false;
 };
 
@@ -447,6 +449,7 @@ inline bool load_runtime_snapshot(const char *path, RuntimeSnapshot *out) {
         else if (strcmp(key, "stock_mfr") == 0) copy_str(out->stock_mfr, sizeof(out->stock_mfr), val);
         else if (strcmp(key, "stock_attest_mfr") == 0) copy_str(out->stock_attest_mfr, sizeof(out->stock_attest_mfr), val);
         else if (strcmp(key, "spoof_vendor") == 0) out->spoof_vendor = (strcmp(val, "1") == 0);
+        else if (strcmp(key, "restore_unscoped") == 0) out->restore_unscoped = (strcmp(val, "1") == 0);
         else if (strcmp(key, "debug") == 0) out->debug = (strcmp(val, "1") == 0);
 
         if (!has_nl) toml::discard_line(fp);
@@ -554,6 +557,24 @@ inline bool provider_intercepts_process(const StatePaths &paths,
     return false;
 }
 
+inline bool provider_has_authoritative_scope(const StatePaths &paths,
+                                             const RuntimeSnapshot &snap) {
+    struct stat st{};
+    if (strcmp(snap.provider, "omk") == 0) {
+        return (paths.omk_config && omk_is_replace_mode(paths.omk_config)) ||
+               (paths.omk_injector && stat(paths.omk_injector, &st) == 0);
+    }
+    if (strcmp(snap.provider, "tricky_store") == 0) {
+        return paths.ts_target && stat(paths.ts_target, &st) == 0;
+    }
+    if (strcmp(snap.provider, "teesim") == 0) {
+        return paths.tee_target && stat(paths.tee_target, &st) == 0;
+    }
+    return (paths.omk_injector && stat(paths.omk_injector, &st) == 0) ||
+           (paths.ts_target && stat(paths.ts_target, &st) == 0) ||
+           (paths.tee_target && stat(paths.tee_target, &st) == 0);
+}
+
 inline PolicyDecision evaluate_process(const char *proc_name,
                                        const StatePaths &paths,
                                        const RuntimeSnapshot &snap) {
@@ -567,7 +588,8 @@ inline PolicyDecision evaluate_process(const char *proc_name,
 
     // Never touch DroidGuard / Play Integrity attestation worker processes.
     if (match_exact_proc(proc_name, "com.google.android.gms.unstable") ||
-        match_exact_proc(proc_name, "com.google.android.gms:snet")) {
+        match_exact_proc(proc_name, "com.google.android.gms:snet") ||
+        match_exact_proc(proc_name, "com.google.android.gms:droidguard")) {
         return out;
     }
 
@@ -610,37 +632,52 @@ inline PolicyDecision evaluate_process(const char *proc_name,
         return out;
     }
 
+    // Optional Keystore-synced inverse restore: when enabled, any remaining process
+    // outside OMK scoop / TrickyStore / TEESimulator target scope restores stock OEM.
+    if (snap.restore_unscoped &&
+        strstr(proc_name, ":sandboxed_process") == nullptr &&
+        provider_has_authoritative_scope(paths, snap) &&
+        !provider_intercepts_process(paths, snap, proc_name)) {
+        set_restore(InterceptMode::RuntimeAndBuild, true);
+        return out;
+    }
+
     return out;
 }
 
 inline void log_decision(const char *log_path, const char *proc_name, const PolicyDecision &dec) {
     if (!log_path || log_path[0] == '\0') return;
+    static pthread_mutex_t log_mutex = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&log_mutex);
+
     struct stat st{};
     const char *mode = "a";
     if (stat(log_path, &st) == 0 && st.st_size > 256 * 1024) {
         mode = "w";
     }
     FILE *fp = fopen(log_path, mode);
-    if (!fp) return;
+    if (fp) {
+        time_t now = time(nullptr);
+        struct tm tm_now{};
+        localtime_r(&now, &tm_now);
+        char ts[32] = {0};
+        strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tm_now);
 
-    time_t now = time(nullptr);
-    struct tm tm_now{};
-    localtime_r(&now, &tm_now);
-    char ts[32] = {0};
-    strftime(ts, sizeof(ts), "%Y-%m-%d %H:%M:%S", &tm_now);
+        const char *tag = "PASS_THROUGH";
+        if (dec.mode == static_cast<uint8_t>(InterceptMode::BuildFieldsOnly)) tag = "BUILD_ONLY";
+        else if (dec.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild)) tag = "RUNTIME+BUILD";
 
-    const char *tag = "PASS_THROUGH";
-    if (dec.mode == static_cast<uint8_t>(InterceptMode::BuildFieldsOnly)) tag = "BUILD_ONLY";
-    else if (dec.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild)) tag = "RUNTIME+BUILD";
+        fprintf(fp, "[%s] %s -> %s prop=%s attest=%s\n",
+                ts,
+                proc_name ? proc_name : "?",
+                tag,
+                dec.prop_mfr[0] ? dec.prop_mfr : "(keep)",
+                dec.attest_mfr[0] ? dec.attest_mfr : "(keep)");
+        fclose(fp);
+        chmod(log_path, 0644);
+    }
 
-    fprintf(fp, "[%s] %s -> %s prop=%s attest=%s\n",
-            ts,
-            proc_name ? proc_name : "?",
-            tag,
-            dec.prop_mfr[0] ? dec.prop_mfr : "(keep)",
-            dec.attest_mfr[0] ? dec.attest_mfr : "(keep)");
-    fclose(fp);
-    chmod(log_path, 0644);
+    pthread_mutex_unlock(&log_mutex);
 }
 
 } // namespace rkp_scope

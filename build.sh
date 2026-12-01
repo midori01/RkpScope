@@ -21,11 +21,15 @@ HOST_CXX="${CXX:-$(command -v clang++ || command -v g++)}"
 ./build/native_policy_test
 bash tests/shell_parser_test.sh
 
-# 2. Shell syntax checks
+# 2. Shell & WebUI syntax checks
 for script in src/shell/asn1_rkp.sh src/shell/post-fs-data.sh src/shell/service.sh \
-              src/shell/action.sh src/shell/customize.sh src/shell/uninstall.sh; do
+              src/shell/action.sh src/shell/customize.sh src/shell/uninstall.sh \
+              src/shell/webui_ctrl.sh; do
     bash -n "$script"
 done
+if command -v node >/dev/null 2>&1; then
+    node --check src/webroot/app.js
+fi
 
 # 3. Locate toolchain (Android NDK cross-toolchain vs on-device Termux bionic)
 find_ndk_root() {
@@ -152,6 +156,7 @@ fi
 
 # 6. Assemble stage directory and package module archive
 cp -R src/meta/META-INF "$STAGE_DIR/"
+cp -R src/webroot "$STAGE_DIR/webroot"
 cp module.prop.in "$STAGE_DIR/module.prop"
 cp src/shell/asn1_rkp.sh "$STAGE_DIR/asn1_rkp.sh"
 cp src/shell/post-fs-data.sh "$STAGE_DIR/post-fs-data.sh"
@@ -159,17 +164,23 @@ cp src/shell/service.sh "$STAGE_DIR/service.sh"
 cp src/shell/action.sh "$STAGE_DIR/action.sh"
 cp src/shell/customize.sh "$STAGE_DIR/customize.sh"
 cp src/shell/uninstall.sh "$STAGE_DIR/uninstall.sh"
+cp src/shell/webui_ctrl.sh "$STAGE_DIR/webui_ctrl.sh"
 
 chmod 0755 \
+    "$STAGE_DIR/webroot" \
     "$STAGE_DIR/post-fs-data.sh" \
     "$STAGE_DIR/service.sh" \
     "$STAGE_DIR/action.sh" \
     "$STAGE_DIR/uninstall.sh" \
+    "$STAGE_DIR/webui_ctrl.sh" \
     "$STAGE_DIR/META-INF/com/google/android/update-binary"
 chmod 0644 \
     "$STAGE_DIR/module.prop" \
     "$STAGE_DIR/asn1_rkp.sh" \
     "$STAGE_DIR/customize.sh" \
+    "$STAGE_DIR/webroot/index.html" \
+    "$STAGE_DIR/webroot/styles.css" \
+    "$STAGE_DIR/webroot/app.js" \
     "$STAGE_DIR/zygisk/arm64-v8a.so" \
     "$STAGE_DIR/META-INF/com/google/android/updater-script"
 

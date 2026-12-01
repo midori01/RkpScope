@@ -164,4 +164,133 @@ if printf '%s\n' "$rules" | grep -qE 'gms\.unstable|duckdetector'; then
   exit 1
 fi
 
+# 7. WebUI shell controller: set-app, validation, set-conf, and OMK scope snapshot
+mkdir -p "$TMP/mod" "$TMP/state" "$TMP/omk"
+cp "$ROOT/src/shell/asn1_rkp.sh" "$TMP/mod/"
+cp "$ROOT/src/shell/webui_ctrl.sh" "$TMP/mod/"
+cp "$ROOT/module.prop.in" "$TMP/mod/module.prop"
+printf 'Active: mfr=Xiaomi\n' > "$TMP/mod/status.log"
+cat > "$TMP/state/runtime.state" <<'EOF'
+version=1
+active=1
+provider=omk
+rkp_mfr=Xiaomi
+stock_mfr=Google
+stock_attest_mfr=Google
+spoof_vendor=0
+debug=0
+EOF
+cat > "$TMP/state/scope.rules" <<'EOF'
+exact|gms|com.google.android.gms
+pkg|pixel|com.google.android.apps.privacy.wildlife
+pkg|pixel|com.google.android.apps.pixel.subzero
+EOF
+cat > "$TMP/omk/config.toml" <<'EOF'
+[device]
+manufacturer = "Xiaomi"
+[main]
+backend = "injector"
+EOF
+cat > "$TMP/omk/injector.toml" <<'EOF'
+scoop = [
+  "com.google.android.gms",
+  "com.google.android.apps.pixel.subzero",
+  "com.google.android.apps.pixel.aurelius",
+]
+[main]
+enabled = true
+[filter]
+enabled = true
+deny_packages = ["com.google.android.apps.pixel.aurelius"]
+EOF
+
+ctrl() {
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+    RKP_OMK_CFG="$TMP/omk/config.toml" RKP_OMK_INJ="$TMP/omk/injector.toml" \
+    sh "$TMP/mod/webui_ctrl.sh" "$@"
+}
+
+ctrl set-app com.midori.supermanager full
+grep -qxF "com.midori.supermanager" "$TMP/state/user_full.list" || { echo "FAIL: set-app full" >&2; exit 1; }
+
+ctrl set-app com.midori.supermanager stealth
+! grep -qxF "com.midori.supermanager" "$TMP/state/user_full.list" 2>/dev/null || { echo "FAIL: stale full entry" >&2; exit 1; }
+grep -qxF "com.midori.supermanager" "$TMP/state/user_stealth.list" || { echo "FAIL: set-app stealth" >&2; exit 1; }
+
+ctrl set-app com.midori.supermanager default
+[ ! -f "$TMP/state/user_stealth.list" ] || ! grep -qxF "com.midori.supermanager" "$TMP/state/user_stealth.list" || { echo "FAIL: remove stealth" >&2; exit 1; }
+
+ctrl set-app com.example.one full
+ctrl set-app com.example.one full
+[ "$(grep -cxF 'com.example.one' "$TMP/state/user_full.list")" -eq 1 ] || { echo "FAIL: duplicate set-app" >&2; exit 1; }
+
+if ctrl set-app "../bad/pkg" full 2>/dev/null; then
+  echo "FAIL: invalid pkg accepted" >&2
+  exit 1
+fi
+if ctrl set-app "pkg;id" full 2>/dev/null; then
+  echo "FAIL: shell metachar accepted" >&2
+  exit 1
+fi
+
+default_snap="$(ctrl snapshot)"
+printf '%s\n' "$default_snap" | grep -qxF "restore_unscoped=1" || { echo "FAIL: default restore_unscoped should be 1" >&2; exit 1; }
+
+ctrl set-conf 1 1 0 0 1 1
+grep -qxF "protect_pixel=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf protect_pixel" >&2; exit 1; }
+grep -qxF "restore_unscoped=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf restore_unscoped" >&2; exit 1; }
+grep -qxF "debug=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf debug" >&2; exit 1; }
+if ctrl set-conf 1 2 0 0 1 0 2>/dev/null; then
+  echo "FAIL: invalid conf bool accepted" >&2
+  exit 1
+fi
+
+snap="$(ctrl snapshot)"
+printf '%s\n' "$snap" | grep -qxF "scope=com.google.android.apps.pixel.subzero" || { echo "FAIL: snapshot missing scoop" >&2; exit 1; }
+! printf '%s\n' "$snap" | grep -qxF "scope=com.google.android.apps.pixel.aurelius" || { echo "FAIL: snapshot failed deny exclusion" >&2; exit 1; }
+printf '%s\n' "$snap" | grep -qxF "com.example.one" || { echo "FAIL: snapshot missing user_full" >&2; exit 1; }
+
+# 8. WebUI list-pkgs UID parsing and non--U fallback
+mkdir -p "$TMP/bin"
+SH_BIN="$(command -v sh)"
+{
+  printf '#!%s\n' "$SH_BIN"
+  cat <<'EOF'
+if [ "$1" = "list" ] && [ "$2" = "packages" ]; then
+  if [ "$3" = "-s" ] && [ "$4" = "-U" ]; then
+    printf 'package:com.google.android.gms uid:10200\r\n'
+  elif [ "$3" = "-3" ] && [ "$4" = "-U" ]; then
+    printf 'package:com.eltavine.duckdetector uid:10439\r\n'
+  elif [ "$3" = "-s" ]; then
+    printf 'package:com.android.settings\r\n'
+  elif [ "$3" = "-3" ]; then
+    printf 'package:com.example.legacy\r\n'
+  fi
+fi
+EOF
+} > "$TMP/bin/pm"
+chmod +x "$TMP/bin/pm"
+
+pkgs_uid="$(PATH="$TMP/bin:$PATH" ctrl list-pkgs)"
+printf '%s\n' "$pkgs_uid" | grep -qxF "$(printf 'com.google.android.gms\t1\t10200')" || { echo "FAIL: list-pkgs system uid" >&2; exit 1; }
+printf '%s\n' "$pkgs_uid" | grep -qxF "$(printf 'com.eltavine.duckdetector\t0\t10439')" || { echo "FAIL: list-pkgs user uid" >&2; exit 1; }
+
+{
+  printf '#!%s\n' "$SH_BIN"
+  cat <<'EOF'
+if [ "$1" = "list" ] && [ "$2" = "packages" ]; then
+  [ "$4" = "-U" ] && exit 1
+  if [ "$3" = "-s" ]; then
+    printf 'package:com.android.settings\r\n'
+  elif [ "$3" = "-3" ]; then
+    printf 'package:com.example.legacy\r\n'
+  fi
+fi
+EOF
+} > "$TMP/bin/pm"
+chmod +x "$TMP/bin/pm"
+
+pkgs_legacy="$(PATH="$TMP/bin:$PATH" ctrl list-pkgs)"
+printf '%s\n' "$pkgs_legacy" | grep -qxF "$(printf 'com.example.legacy\t0\t')" || { echo "FAIL: list-pkgs fallback" >&2; exit 1; }
+
 echo "PASS: shell_parser_test"

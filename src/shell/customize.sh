@@ -10,6 +10,7 @@ set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
+set_perm "$MODPATH/webui_ctrl.sh" 0 0 0755
 set_perm "$MODPATH/asn1_rkp.sh" 0 0 0644
 [ -f "$MODPATH/zygisk/arm64-v8a.so" ] && set_perm "$MODPATH/zygisk/arm64-v8a.so" 0 0 0644
 
@@ -32,6 +33,7 @@ rkp_mfr=
 stock_mfr=$stock_m
 stock_attest_mfr=$stock_m
 spoof_vendor=0
+restore_unscoped=1
 debug=0
 EOF
     chmod 0644 "$STATE_DIR/runtime.state" 2>/dev/null || true

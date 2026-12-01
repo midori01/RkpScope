@@ -18,6 +18,8 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
   プロセス起動時に OMK の `config.toml` / `injector.toml`（`scoop`・`deny_packages`・`[main].enabled`・`[filter].enabled`）、または TrickyStore / TEESimulator の `target.txt` を動的に評価します。プロバイダが介入するアプリは RKP 側の `manufacturer_for_attestation` を維持し、System KeyMint にフォールバックする Pixel 純正アプリ（Google VPN、`com.google.android.as.oss`、衛星メッセージ `stargate`、Pixel カメラ等）には純正値を自動適用します。
 - **検出アプリへのフック痕跡ゼロ**
   環境検出系アプリや一般のサードパーティ製アプリに対しては、ブート時の `resetprop -n` と OMK 同期のみで整合を取り、Zygisk モジュール自体は `DLCLOSE_MODULE_LIBRARY` により即座にメモリからアンロードします。
+- **WebUI 内蔵（KernelSU / APatch / WebUI-X 対応）**
+  ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、個別復元リスト（`user_full.list` / `user_stealth.list`）の切り替え、Keystore スコープ確認、`user.conf` 設定変更、即時再適用（Hot Apply）、およびログ確認を行えます。
 
 ## 背景と解決する課題
 
@@ -46,7 +48,7 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 
 - `runtime.state`: Zygisk Companion が参照する実行時スナップショット。
 - `scope.rules`: 起動時およびインストール時に自動生成される GMS / Pixel 向けルール一覧。
-- `user.conf` *（任意）*: `sync_omk=1`、`protect_gms=1`、`protect_pixel=1`、`spoof_vendor=0`、`debug=0` を指定可能。
+- `user.conf` *（任意）*: `sync_omk=1`、`protect_gms=1`、`protect_pixel=1`、`restore_unscoped=1`、`spoof_vendor=0`、`debug=0` を指定可能（`restore_unscoped=1` が既定で有効。Play Integrity・GMS・Pixel の境界ルールを保護したまま OMK `scoop` / `target.txt` 未選択アプリを自動で純正メーカーへ復元し、`restore_unscoped=0` で一般アプリも RKP メーカー維持へ戻せます）。
 - `user_full.list` *（任意）*: ネイティブプロパティと Java `Build` の両方を純正値へ戻すパッケージ一覧（1行1パッケージ）。
 - `user_stealth.list` *（任意）*: Java `Build` フィールドのみ書き換えて即座に `dlclose` するパッケージ一覧（1行1パッケージ）。
 - `companion.log` *（`debug=1` 時のみ出力）*: Companion の判定ログ（最大 256 KiB でローテーション）。
@@ -59,7 +61,7 @@ Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubu
 bash build.sh
 ```
 
-実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、シェルの ASN.1 DER / CBOR パーサテスト（`tests/shell_parser_test.sh`）、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`dist/RKP-Scope-1.0.0.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
+実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、シェルの ASN.1 DER / CBOR パーサテスト（`tests/shell_parser_test.sh`）、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
 
 ## 謝辞
 
