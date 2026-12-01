@@ -64,17 +64,17 @@
       filterSystem: "System",
       ovIdentityTitle: "Runtime Manufacturer State",
       ovScopeTitle: "Keystore Scope & Alignment",
-      ovScopeDesc: "RKP Scope inspects your Keystore routing rules at launch so System KeyMint callers restore stock OEM while in-scope apps keep the RKP attestation ID.",
+      ovScopeDesc: "RKP Scope inspects your Keystore routing rules at launch so ordinary apps display the stock OEM without hooks, GMS/Pixel rules restore stock with hooks aligned to KeyMint scope, and detectors keep the keybox OEM.",
       ovActionsTitle: "Live Actions",
-      ovActionsDesc: "Re-read keybox map[3], refresh OMK alignment, and regenerate Pixel scope rules. Force-stop running apps to apply the new manufacturer.",
+      ovActionsDesc: "Re-read keybox map[3], refresh OMK alignment, and regenerate scope rules. Force-stop running apps to apply changes (system_server keeps its boot value). After switching keyboxes, scoped apps may need to sign in or re-enroll biometrics/payments, and a reboot is recommended for detection-sensitive use.",
       cfgTitle: "Module Configuration",
-      cfgDesc: "Saved to /data/adb/rkp_scope/user.conf and immediately applied via hot-apply.",
+      cfgDesc: "Most users do not need to change these. Saved to /data/adb/rkp_scope/user.conf and applied via Hot Apply.",
       confDirtyNote: "Unsaved changes — tap Save & Apply to write and activate.",
       saveConf: "Save & Apply",
       resetConf: "Reset Defaults",
       resetLists: (n) => `Clear Custom (${n})`,
-      confirmResetConf: "Reset module settings to v1.3.0 defaults (restore all non-protected apps enabled, OMK/TS sync off) and apply immediately?",
-      confirmResetLists: (n) => `Clear all ${n} custom rules in user_full / user_stealth / user_keep so every app follows automatic policy?`,
+      confirmResetConf: "Reset module settings to defaults (OMK sync on, vendor override off, debug log off) and apply immediately?",
+      confirmResetLists: (n) => `Clear all ${n} custom rules in user_stealth / user_keep / user_full so every app follows automatic policy?`,
       toastResetConf: "Settings reset to defaults and applied.",
       toastResetLists: "Cleared custom app lists. Force-stop changed apps to apply.",
       logTitle: "Logs",
@@ -97,17 +97,16 @@
       selectAll: "Select All",
       invertSelection: "Invert",
       clearSelection: "Clear",
-      batchFull: "Full",
-      batchStealth: "Stealth",
-      batchKeep: "Keep RKP",
-      batchDefault: "Default",
+      batchStealth: "Force stock",
+      batchKeep: "Keep keybox",
+      batchDefault: "Auto",
       batchRestartTitle: (n) => `${n} app(s) updated`,
       batchRestartDesc: "Force-stop changed apps now so the new policy applies on next launch (system services & root managers are skipped).",
       batchRestartBtn: "Stop Changed",
       confirmBatchRisk: (total, mode, detCnt, scopeCnt, protCnt) =>
         `Apply "${mode}" to ${total} app(s)?\n\nIncludes ${detCnt} detector(s), ${scopeCnt} Keystore-scoped app(s), and ${protCnt} GMS/Pixel protected app(s). Overriding those can cause attestation or Play Integrity mismatches. Continue?`,
       confirmBatchKeepProtected: (total, protCnt) =>
-        `Apply "keep" (Keep RKP) to ${total} app(s)?\n\nIncludes ${protCnt} GMS/Pixel protected app(s). Keeping RKP on those overrides automatic Pixel/GMS fixes. Continue?`,
+        `Apply "Keep keybox" to ${total} app(s)?\n\nIncludes ${protCnt} GMS/Pixel protected app(s). Keeping the keybox OEM on those overrides automatic Pixel/GMS fixes. Continue?`,
       confirmBatchPlain: (total, mode, sysCnt) =>
         sysCnt > 0
           ? `Apply "${mode}" to ${total} app(s), including ${sysCnt} system app(s)?`
@@ -117,38 +116,40 @@
         skipped > 0
           ? `Force-stopped ${stopped} app(s) (${skipped} protected skipped).`
           : `Force-stopped ${stopped} app(s).`,
-      rootBannerTitle: "Root manager shows spoofed brand?",
-      rootBannerDesc: (pkgs) => `Restore stock OEM display in: ${pkgs}`,
-      rootBannerBtn: (mfr) => `Restore ${mfr || "Stock"}`,
-      badgeCustomFull: (mfr) => `Custom: Full (${mfr || "Stock"})`,
-      badgeCustomStealth: "Custom: Stealth (Java)",
-      badgeCustomKeep: "Custom: Keep RKP",
-      badgeGms: "Auto: GMS Phenotype",
-      badgePixelSys: "Auto: Pixel (System KeyMint)",
-      badgePixelRkp: "Auto: Pixel (RKP Attest)",
-      badgeUnscopedAuto: (mfr) => `Sync: Unscoped (${mfr || "Stock"})`,
-      badgeAllAuto: (mfr) => `Auto: Stock (${mfr || "OEM"})`,
+      badgeCustomFull: (mfr) => `Custom: ${mfr || "Stock"} + Hooks`,
+      badgeCustomStealth: (mfr) => `Custom: Force ${mfr || "Stock"}`,
+      badgeCustomKeep: (rkp) => `Custom: Keep ${rkp || "keybox"}`,
+      badgeGms: (mfr) => `Auto: ${mfr || "Stock"} + Hooks (GMS)`,
+      badgePixelSys: (mfr) => `Auto: ${mfr || "Stock"} + Hooks (System KeyMint)`,
+      badgePixelRkp: (mfr) => `Auto: ${mfr || "Stock"} + Hooks (RKP Attest)`,
+      badgeAutoStock: (mfr) => `Auto: ${mfr || "Stock"}`,
+      badgeKeepAuto: (rkp) => `Auto: Keep ${rkp || "keybox"}`,
       badgeInScope: "In Keystore Scope",
-      badgeDetector: "Detector (Keep RKP)",
+      badgeDetector: (rkp) => `Detector: Keep ${rkp || "keybox"}`,
       badgeLocked: "Protected Worker",
-      badgeGlobal: (mfr) => `Default (${mfr || "RKP"})`,
-      modeDefaultTitle: "Default Scope Policy",
-      modeDefaultDesc: "Follow automatic Pixel/GMS rules and module default policy (keeps RKP with zero Zygisk hook when auto-restore is off).",
-      modeDefaultDescDetector: "Preset detector: automatically kept on RKP manufacturer with zero Zygisk hook.",
-      modeDefaultDescVendingScope: "Play Store inside Keystore scope: automatically kept on RKP manufacturer with zero Zygisk hook.",
-      modeDefaultDescAllAuto: "Default auto-restore active: automatically restores stock OEM for this non-protected app.",
-      modeDefaultDescUnscoped: (inScope) => inScope
-        ? "Inside OMK/TS target list: stays on RKP manufacturer with zero Zygisk hooks."
-        : "Keystore sync active: automatically restores stock OEM because this app is outside your OMK/TS target list.",
-      modeFullTitle: "Restore Stock OEM (Full: Native + Java)",
-      modeFullDesc: "Write package to user_full.list. Restores ro.product.manufacturer, manufacturer_for_attestation, and android.os.Build.* to stock.",
-      modeStealthTitle: "Restore Java Build Only (Stealth)",
-      modeStealthDesc: "Write package to user_stealth.list. Updates android.os.Build.* after specialize and calls dlclose immediately without PLT hooks.",
-      modeKeepTitle: "Force Keep RKP (Zero Hook)",
-      modeKeepDesc: "Write package to user_keep.list. Exempts this app from automatic stock restoration so it keeps global RKP with zero Zygisk hook.",
-      warnDetector: "Warning: this app is a detector or currently routed inside your Keystore scope. Restoring stock OEM here can cause RKP manufacturer mismatch!",
-      confirmDetector: "This app looks like a detector or is inside your Keystore scope. Restoring stock OEM may break attestation consistency checks. Continue anyway?",
-      confirmKeepProtected: "This app has an automatic GMS/Pixel protection rule. Forcing Keep RKP will bypass that rule. Continue anyway?",
+      advancedLabel: "Advanced",
+      modeDefaultTitle: "Auto (recommended)",
+      modeDefaultDescAuto: (stock, rkp, omkScoped) => omkScoped
+        ? `Built-in policy: shows ${stock || "stock OEM"} via Java Build fields (no hooks) and keeps ${rkp || "keybox OEM"} for attestation in OMK scope.`
+        : `Built-in policy: restores ${stock || "stock OEM"} via Java Build fields with no hooks.`,
+      modeDefaultDescDetector: (rkp) => `Built-in policy: preset detector kept on ${rkp || "keybox OEM"} with no hooks.`,
+      modeDefaultDescVendingScope: (rkp) => `Built-in policy: Play Store in Keystore scope kept on ${rkp || "keybox OEM"} with no hooks.`,
+      modeDefaultDescGms: (stock, rkp, keepRkpAttest) => keepRkpAttest
+        ? `Built-in policy: GMS Phenotype shows ${stock || "stock OEM"} with SystemProperties hooks and keeps ${rkp || "keybox OEM"} for attestation.`
+        : `Built-in policy: GMS Phenotype shows ${stock || "stock OEM"} with SystemProperties hooks and restores ${stock || "stock OEM"} for attestation (outside OMK scope).`,
+      modeDefaultDescPixel: (stock, rkp, inScope) => inScope
+        ? `Built-in policy: Pixel app in Keystore scope shows ${stock || "stock OEM"} with SystemProperties hooks while keeping ${rkp || "keybox OEM"} for attestation.`
+        : `Built-in policy: Pixel app outside Keystore scope restores display and attestation to ${stock || "stock OEM"} with SystemProperties hooks.`,
+      modeDefaultDescLocked: (rkp) => `Built-in policy: Play Integrity / DroidGuard worker permanently kept on ${rkp || "keybox OEM"} with no hooks.`,
+      modeStealthTitle: "Force stock OEM",
+      modeStealthDesc: (stock) => `Always show ${stock || "stock OEM"} via Java Build fields with no hooks; useful for detectors or apps otherwise kept on the keybox OEM.`,
+      modeKeepTitle: "Keep keybox OEM",
+      modeKeepDesc: (rkp) => `Always show ${rkp || "keybox OEM"} with no hooks, exempting this app from automatic restoration.`,
+      modeFullTitle: "Stock OEM + SystemProperties hooks",
+      modeFullDesc: (stock, rkp) => `Also hooks Android's SystemProperties in libandroid_runtime to return ${stock || "stock OEM"}. Leaves the module loaded and hooks visible; app native code reading properties directly still sees ${rkp || "keybox OEM"}.`,
+      warnDetector: "Warning: this app is a detector, GMS, Pixel app, or inside Keystore scope. Forcing overrides here can cause attestation or Play Integrity mismatches.",
+      confirmDetector: "This app is a detector, GMS, Pixel app, or inside Keystore scope. Overriding it may break attestation checks or expose hooks. Continue anyway?",
+      confirmKeepProtected: "This app has an automatic GMS/Pixel protection rule. Keeping the keybox OEM will bypass that rule. Continue anyway?",
       lockedNote: "Play Integrity / DroidGuard workers are permanently excluded in native policy for safety.",
       inScopeNote: (prov) => `Detected inside ${prov || "Keystore"} target list (attestation uses RKP keybox).`,
       outScopeNote: "Outside Keystore target list (Keystore calls fall back to hardware System KeyMint).",
@@ -159,20 +160,19 @@
       toastRestarted: (pkg) => `Force-stopped ${pkg}.`,
       toastCleared: "Companion log cleared.",
       toastLogCopied: "Logs copied to clipboard.",
+      toastDebugOn: "Debug log enabled.",
+      toastDebugOff: "Debug log disabled.",
       toastError: (msg) => `Error: ${msg}`,
-      logHintOff: "companion.log is disabled (enable debug above to trace per-app decisions).",
+      customCounts: (stealth, keep, full) => `${stealth} stock / ${keep} keybox / ${full} hooks`,
+      logHintOff: "companion.log is disabled (turn on Companion debug log to trace process names and decisions).",
       logHintOn: "Showing module status.log and companion.log tail.",
       noCompanionLog: "(companion.log is empty)",
       noStatusLog: "(status.log is empty)",
       mockNotice: "Preview mode (window.ksu unavailable)",
       confLabels: {
-        sync_omk: ["Sync OMK config.toml", "Keep [device].manufacturer aligned with active RKP keybox."],
-        protect_gms: ["Protect GMS Phenotype", "Restore stock OEM brand inside GMS main & :persistent for Magic Cue locales."],
-        protect_pixel: ["Protect Pixel System Apps", "Dynamically restore out-of-scope Pixel apps (Google VPN, Camera, PCS, Satellite)."],
-        restore_all_apps: ["Restore all non-protected apps to stock OEM", "Enabled by default: restore stock OEM across user and system apps, while keeping preset detectors, Play Integrity, scoped Play Store, and GMS/Pixel rules protected. Use Keep RKP to exempt extra apps."],
-        restore_unscoped: ["Sync unscoped apps with OMK/TS target list", "Off by default (opt-in): when enabled, apps outside OMK scoop / TrickyStore target.txt restore stock OEM while in-scope apps keep RKP."],
-        spoof_vendor: ["Override vendor manufacturer", "Also override ro.product.vendor.manufacturer (keep off unless specifically needed)."],
-        debug: ["Companion debug log", "Trace per-app policy decisions to /data/adb/rkp_scope/companion.log."],
+        sync_omk: ["Sync OMK config.toml", "Align [device].manufacturer with the active RKP keybox. Turning this off can make OMK's manufacturer differ from the keybox and break ID attestation."],
+        spoof_vendor: ["Override vendor manufacturer", "Changes ro.product.vendor.manufacturer globally (keep off unless specifically needed)."],
+        debug: ["Companion debug log", "Logs process names and policy decisions to /data/adb/rkp_scope/companion.log."],
       },
       kvLabels: {
         provider: "Keystore Provider",
@@ -205,17 +205,17 @@
       filterSystem: "システム",
       ovIdentityTitle: "メーカー整合状態",
       ovScopeTitle: "Keystore スコープと同期状況",
-      ovScopeDesc: "起動時に Keystore のルーティング設定を参照し、System KeyMint 側のアプリのみ純正メーカー名を自動復元します。",
+      ovScopeDesc: "起動時に Keystore のルーティング設定を参照し、通常アプリはフックなしで純正メーカーを表示、GMS / Pixel ルールは KeyMint スコープに合わせてフック復元、検出アプリは keybox のメーカーを維持します。",
       ovActionsTitle: "クイック操作",
-      ovActionsDesc: "RKP keybox の再読込、OMK 同期、Pixel ルール更新を実行します。新しいメーカー名を反映するには、実行中のアプリを強制停止してください。",
+      ovActionsDesc: "RKP keybox の再読込、OMK 同期、スコープルール更新を実行します。新しいメーカー名を反映するには実行中のアプリを強制停止してください（system_server は起動時の値を維持）。keybox 切り替え後はスコープ内アプリの再ログインや生体認証・決済の再登録が必要になる場合があり、検出対策には再起動を推奨します。",
       cfgTitle: "モジュール設定",
-      cfgDesc: "/data/adb/rkp_scope/user.conf に保存し、即時反映します。",
+      cfgDesc: "通常は変更不要です。/data/adb/rkp_scope/user.conf に保存し、即時適用（Hot Apply）で反映します。",
       confDirtyNote: "未保存の変更があります。「保存して適用」をタップして反映してください。",
       saveConf: "保存して適用",
       resetConf: "既定値に戻す",
       resetLists: (n) => `カスタム解除 (${n})`,
-      confirmResetConf: "モジュール設定を v1.3.0 の既定値（非保護アプリの一括純正復元オン・OMK/TS スコープ連動オフ）に戻して適用しますか？",
-      confirmResetLists: (n) => `user_full / user_stealth / user_keep に登録された ${n} 件のカスタム指定をすべて解除して自動ルールに戻しますか？`,
+      confirmResetConf: "モジュール設定を既定値（OMK 同期オン・vendor 上書きオフ・デバッグログオフ）に戻して適用しますか？",
+      confirmResetLists: (n) => `user_stealth / user_keep / user_full に登録された ${n} 件のカスタム指定をすべて解除して自動ルールに戻しますか？`,
       toastResetConf: "設定を既定値に戻して適用しました。",
       toastResetLists: "カスタム一覧を解除しました。対象アプリを再起動すると反映されます。",
       logTitle: "動作ログ",
@@ -238,58 +238,59 @@
       selectAll: "すべて選択",
       invertSelection: "選択反転",
       clearSelection: "選択解除",
-      batchFull: "完全",
-      batchStealth: "Java",
-      batchKeep: "RKP維持",
-      batchDefault: "既定",
+      batchStealth: "純正を強制",
+      batchKeep: "keybox維持",
+      batchDefault: "自動",
       batchRestartTitle: (n) => `${n} 件の設定を更新しました`,
       batchRestartDesc: "変更したアプリをまとめて強制停止して反映します（システム中核や Root 管理アプリは除外）。",
       batchRestartBtn: "変更アプリを停止",
       confirmBatchRisk: (total, mode, detCnt, scopeCnt, protCnt) =>
         `${total} 件のアプリに「${mode}」を一括適用しますか？\n\n検出アプリ ${detCnt} 件・Keystore スコープ対象 ${scopeCnt} 件・GMS/Pixel 保護対象 ${protCnt} 件が含まれています。これらを上書きすると構成証明の不整合を招く恐れがあります。続行しますか？`,
       confirmBatchKeepProtected: (total, protCnt) =>
-        `${total} 件のアプリに「RKP維持 (keep)」を適用しますか？\n\nGMS/Pixel 保護対象 ${protCnt} 件が含まれています。自動保護ルールが上書きされます。続行しますか？`,
+        `${total} 件のアプリに「keybox のメーカーを維持」を適用しますか？\n\nGMS/Pixel 保護対象 ${protCnt} 件が含まれています。自動保護ルールが上書きされます。続行しますか？`,
       confirmBatchPlain: (total, mode, sysCnt) =>
         sysCnt > 0
           ? `システムアプリ ${sysCnt} 件を含む ${total} 件に「${mode}」を適用しますか？`
           : `選択中の ${total} 件に「${mode}」を適用しますか？`,
-      toastBatchSaved: (total, mode) => `${total} 件を ${mode} に更新しました。対象アプリを再起動すると反映されます。`,
+      toastBatchSaved: (total, mode) => `${total} 件を「${mode}」に更新しました。対象アプリを再起動すると反映されます。`,
       toastBatchRestarted: (stopped, skipped) =>
         skipped > 0
           ? `${stopped} 件を強制停止しました（保護対象 ${skipped} 件スキップ）。`
           : `${stopped} 件を強制停止しました。`,
-      rootBannerTitle: "Root 管理アプリの表示名が変化していますか？",
-      rootBannerDesc: (pkgs) => `純正表示へ戻す候補: ${pkgs}`,
-      rootBannerBtn: (mfr) => `${mfr || "純正"} に戻す`,
-      badgeCustomFull: (mfr) => `カスタム: 完全復元 (${mfr || "純正"})`,
-      badgeCustomStealth: "カスタム: Java のみ復元",
-      badgeCustomKeep: "カスタム: RKP 維持",
-      badgeGms: "自動: GMS Phenotype",
-      badgePixelSys: "自動: Pixel (System KeyMint)",
-      badgePixelRkp: "自動: Pixel (RKP 証明)",
-      badgeUnscopedAuto: (mfr) => `同期: スコープ外 (${mfr || "純正"})`,
-      badgeAllAuto: (mfr) => `自動: 純正 (${mfr || "OEM"})`,
+      badgeCustomFull: (mfr) => `カスタム: ${mfr || "純正"} + フック`,
+      badgeCustomStealth: (mfr) => `カスタム: ${mfr || "純正"} 強制`,
+      badgeCustomKeep: (rkp) => `カスタム: ${rkp || "keybox"} 維持`,
+      badgeGms: (mfr) => `自動: ${mfr || "純正"} + フック (GMS)`,
+      badgePixelSys: (mfr) => `自動: ${mfr || "純正"} + フック (System KeyMint)`,
+      badgePixelRkp: (mfr) => `自動: ${mfr || "純正"} + フック (RKP証明)`,
+      badgeAutoStock: (mfr) => `自動: ${mfr || "純正"}`,
+      badgeKeepAuto: (rkp) => `自動: ${rkp || "keybox"} 維持`,
       badgeInScope: "Keystore スコープ対象",
-      badgeDetector: "検出アプリ (RKP 維持)",
+      badgeDetector: (rkp) => `検出: ${rkp || "keybox"} 維持`,
       badgeLocked: "保護対象プロセス",
-      badgeGlobal: (mfr) => `既定 (${mfr || "RKP"})`,
-      modeDefaultTitle: "既定ポリシーに従う",
-      modeDefaultDesc: "個別リストから削除し、Pixel/GMS ルールおよびモジュールの既定設定に従います。",
-      modeDefaultDescDetector: "プリセット検出アプリのため、フックなしで自動的に RKP メーカー値を維持します。",
-      modeDefaultDescVendingScope: "Keystore スコープ内の Play ストアのため、フックなしで RKP メーカー値を維持します。",
-      modeDefaultDescAllAuto: "一括純正復元が有効のため、非保護アプリとして自動的に純正メーカーへ復元されます。",
-      modeDefaultDescUnscoped: (inScope) => inScope
-        ? "OMK/TS 対象リスト内のため、フックなしで RKP メーカー値を維持します。"
-        : "Keystore 連動が有効で OMK/TS 対象外のため、自動的に純正メーカーへ復元されます。",
-      modeFullTitle: "純正メーカーを完全復元 (Native + Java)",
-      modeFullDesc: "user_full.list に追加し、システムプロパティと android.os.Build の両方を純正メーカーへ戻します。",
-      modeStealthTitle: "Java Build のみ復元 (ステルス)",
-      modeStealthDesc: "user_stealth.list に追加し、PLT フックを残さず Build フィールドのみ書き換えて即座にアンロードします。",
-      modeKeepTitle: "RKP を強制維持 (フックなし)",
-      modeKeepDesc: "user_keep.list に追加し、自動純正復元から除外してフックなしで RKP メーカー値を維持します。",
-      warnDetector: "警告: 検出アプリまたは Keystore スコープ内のアプリです。純正へ戻すと RKP 証明書との不整合を招く恐れがあります。",
-      confirmDetector: "検出系または Keystore スコープ対象アプリです。純正メーカーに戻すと検証で不整合になる可能性があります。続行しますか？",
-      confirmKeepProtected: "GMS/Pixel の自動保護ルールが設定されています。RKP 維持にすると自動保護が無効になります。続行しますか？",
+      advancedLabel: "詳細",
+      modeDefaultTitle: "自動（推奨）",
+      modeDefaultDescAuto: (stock, rkp, omkScoped) => omkScoped
+        ? `組み込みポリシー: フックなしで Java Build 表示を ${stock || "純正メーカー"} に戻し、OMK スコープ内のため構成証明は ${rkp || "keybox のメーカー"} を維持します。`
+        : `組み込みポリシー: フックなしで Java Build フィールドを ${stock || "純正メーカー"} に復元します。`,
+      modeDefaultDescDetector: (rkp) => `組み込みポリシー: プリセット検出アプリのためフックなしで ${rkp || "keybox のメーカー"} を維持します。`,
+      modeDefaultDescVendingScope: (rkp) => `組み込みポリシー: Keystore スコープ内の Play ストアのためフックなしで ${rkp || "keybox のメーカー"} を維持します。`,
+      modeDefaultDescGms: (stock, rkp, keepRkpAttest) => keepRkpAttest
+        ? `組み込みポリシー: GMS Phenotype 向けに SystemProperties フックで表示を ${stock || "純正メーカー"} に戻し、構成証明は ${rkp || "keybox のメーカー"} を維持します。`
+        : `組み込みポリシー: OMK スコープ外のため SystemProperties フックで表示・構成証明ともに ${stock || "純正メーカー"} を復元します。`,
+      modeDefaultDescPixel: (stock, rkp, inScope) => inScope
+        ? `組み込みポリシー: Keystore スコープ内の Pixel アプリとして SystemProperties フックで表示を ${stock || "純正メーカー"} に戻し、構成証明は ${rkp || "keybox のメーカー"} を維持します。`
+        : `組み込みポリシー: Keystore スコープ外の Pixel アプリとして SystemProperties フックで表示・構成証明ともに ${stock || "純正メーカー"} を復元します。`,
+      modeDefaultDescLocked: (rkp) => `組み込みポリシー: Play Integrity / DroidGuard ワーカーのためフックなしで常に ${rkp || "keybox のメーカー"} を維持します。`,
+      modeStealthTitle: "純正メーカーを強制",
+      modeStealthDesc: (stock) => `フックなしで Java Build フィールドに常に ${stock || "純正メーカー"} を表示します。既定で keybox 側になる検出アプリなどにも有効です。`,
+      modeKeepTitle: "keybox のメーカーを維持",
+      modeKeepDesc: (rkp) => `自動復元から除外し、フックなしで常に ${rkp || "keybox のメーカー"} を表示します。`,
+      modeFullTitle: "詳細: 純正 + SystemProperties フック",
+      modeFullDesc: (stock, rkp) => `libandroid_runtime の Android SystemProperties もフックして ${stock || "純正メーカー"} を返します。モジュールとフック痕跡が残り、プロパティを直接読むアプリ側のネイティブコードには引き続き ${rkp || "keybox のメーカー"} が見えます。`,
+      warnDetector: "警告: 検出アプリ・GMS・Pixel アプリ・Keystore スコープ対象のいずれかです。上書きすると構成証明や Play Integrity の不整合を招く恐れがあります。",
+      confirmDetector: "検出系・GMS・Pixel・Keystore スコープ対象のアプリです。設定を上書きすると検証の不整合やフック露出を招く恐れがあります。続行しますか？",
+      confirmKeepProtected: "GMS/Pixel の自動保護ルールが設定されています。keybox のメーカーを維持すると自動保護が無効になります。続行しますか？",
       lockedNote: "Play Integrity / DroidGuard ワーカーは安全のため変更不可に固定されています。",
       inScopeNote: (prov) => `${prov || "Keystore"} の対象リストに含まれています（RKP keybox 側で処理）。`,
       outScopeNote: "Keystore 対象外です（実機ハードウェアの System KeyMint にフォールバックします）。",
@@ -300,20 +301,19 @@
       toastRestarted: (pkg) => `${pkg} を強制停止しました。`,
       toastCleared: "companion.log を消去しました。",
       toastLogCopied: "ログをクリップボードにコピーしました。",
+      toastDebugOn: "デバッグログを有効にしました。",
+      toastDebugOff: "デバッグログを無効にしました。",
       toastError: (msg) => `エラー: ${msg}`,
-      logHintOff: "companion.log は現在無効です（debug を有効にすると判定履歴が記録されます）。",
+      customCounts: (stealth, keep, full) => `純正 ${stealth} / keybox ${keep} / フック ${full}`,
+      logHintOff: "companion.log は現在無効です（「デバッグログ記録」を有効にするとプロセス名と判定結果が記録されます）。",
       logHintOn: "status.log と companion.log の最新行を表示しています。",
       noCompanionLog: "(companion.log は空です)",
       noStatusLog: "(status.log は空です)",
       mockNotice: "プレビューモード (window.ksu 未接続)",
       confLabels: {
-        sync_omk: ["OMK config.toml を自動同期", "[device].manufacturer を RKP keybox に自動一致させます。"],
-        protect_gms: ["GMS Phenotype 保護", "Magic Cue 等の地域制限回避のため GMS 本体と :persistent に純正メーカー名を復元します。"],
-        protect_pixel: ["Pixel 純正アプリ保護", "Google VPN・カメラ・PCS・衛星通信等のスコープ外アプリを自動復元します。"],
-        restore_all_apps: ["非保護アプリをすべて純正復元", "既定で有効: 検出アプリ・Play Integrity・スコープ内 Play ストア・GMS/Pixel ルールを除き、ユーザー・システムアプリを自動で純正メーカーへ戻します（例外は RKP 維持を指定）。"],
-        restore_unscoped: ["OMK/TS スコープ外アプリを連動復元", "既定でオフ: 有効時は OMK scoop / target.txt 対象外を純正復元し、対象内は RKP を維持します。"],
-        spoof_vendor: ["vendor メーカーも上書き", "ro.product.vendor.manufacturer も同時に書き換えます（通常はオフ推奨）。"],
-        debug: ["デバッグログ記録", "各プロセスの判定結果を /data/adb/rkp_scope/companion.log へ記録します。"],
+        sync_omk: ["OMK config.toml を自動同期", "[device].manufacturer を RKP keybox に一致させます。オフにすると OMK のメーカー名が keybox と食い違い、ID 証明に失敗する原因になります。"],
+        spoof_vendor: ["vendor メーカーを上書き", "システム全体で ro.product.vendor.manufacturer を変更します（通常はオフ推奨）。"],
+        debug: ["デバッグログ記録", "プロセス名と判定結果を /data/adb/rkp_scope/companion.log に記録します。"],
       },
       kvLabels: {
         provider: "プロバイダ",
@@ -332,11 +332,7 @@
 
   const DEFAULT_CONF = {
     sync_omk: "1",
-    protect_gms: "1",
-    protect_pixel: "1",
     spoof_vendor: "0",
-    restore_unscoped: "0",
-    restore_all_apps: "1",
     debug: "0",
   };
 
@@ -401,7 +397,13 @@
         if (Number(code) === 0) {
           resolve(stdout || "");
         } else {
-          reject(new Error((stderr || stdout || `exit ${code}`).trim()));
+          const out = (stdout || "").trim();
+          const errOut = (stderr || "").trim();
+          const err = new Error(errOut || out || `exit ${code}`);
+          err.code = Number(code);
+          err.stdout = out;
+          err.stderr = errOut;
+          reject(err);
         }
       };
       try {
@@ -671,7 +673,7 @@
     const rkp = s.runtime.rkp_mfr || "";
     const stock = s.runtime.stock_mfr || "";
 
-    document.getElementById("version-badge").textContent = s.modprop.version ? `v${s.modprop.version}` : "v1.3.0";
+    document.getElementById("version-badge").textContent = s.modprop.version ? `v${s.modprop.version}` : "";
     document.getElementById("lang-btn").textContent = state.lang === "ja" ? "日本語" : "EN";
     document.getElementById("header-status-line").textContent = window.ksu
       ? `${s.runtime.provider || "auto"} · ${active ? strings.active : strings.inactive}`
@@ -684,11 +686,6 @@
     document.getElementById("hero-headline").textContent = active ? strings.heroHeadline(rkp, stock) : strings.heroInactive;
     document.getElementById("btn-hot-apply-top").textContent = strings.hotApply;
 
-    const restoreUnscoped = s.conf.restore_unscoped === "1" && s.scopeMode !== "none";
-    const restoreAllApps = s.conf.restore_all_apps === "1";
-    const defaultPolicyTag = restoreUnscoped
-      ? `Unscoped=${stock || "Stock"}`
-      : (restoreAllApps ? `All=${stock || "Stock"}` : `Default=${rkp || "RKP"}`);
     const customTotal = s.fullSet.size + s.stealthSet.size + s.keepSet.size;
 
     const meta = document.getElementById("hero-meta");
@@ -697,7 +694,6 @@
       `OMK=${s.omkMfr || "-"}`,
       `GMS=${s.gmsRules.size}`,
       `Pixel=${s.pixelRules.size}`,
-      defaultPolicyTag,
       `Custom=${customTotal}`,
     ];
     for (const tag of tags) {
@@ -705,27 +701,6 @@
       span.className = "hero-tag";
       span.textContent = tag;
       meta.appendChild(span);
-    }
-
-    const banner = document.getElementById("root-mgr-banner");
-    const installedRootMgrs = state.packages
-      .map((p) => p.packageName)
-      .filter((pkg) =>
-        ROOT_MANAGERS.has(pkg) &&
-        !s.fullSet.has(pkg) &&
-        !s.stealthSet.has(pkg) &&
-        !s.keepSet.has(pkg) &&
-        !isPkgInProviderScope(pkg)
-      );
-
-    if (!restoreUnscoped && !restoreAllApps && active && rkp && rkp !== stock && installedRootMgrs.length > 0) {
-      banner.classList.remove("hidden");
-      document.getElementById("root-banner-title").textContent = strings.rootBannerTitle;
-      document.getElementById("root-banner-desc").textContent = strings.rootBannerDesc(installedRootMgrs.join(", "));
-      document.getElementById("root-banner-action").textContent = strings.rootBannerBtn(stock);
-      banner.dataset.targets = JSON.stringify(installedRootMgrs);
-    } else {
-      banner.classList.add("hidden");
     }
   }
 
@@ -866,20 +841,17 @@
     document.getElementById("btn-invert-sel").textContent = strings.invertSelection;
     document.getElementById("btn-clear-sel").textContent = strings.clearSelection;
 
-    const fullBtn = document.getElementById("btn-batch-full");
+    const defaultBtn = document.getElementById("btn-batch-default");
     const stealthBtn = document.getElementById("btn-batch-stealth");
     const keepBtn = document.getElementById("btn-batch-keep");
-    const defaultBtn = document.getElementById("btn-batch-default");
-    fullBtn.textContent = strings.batchFull;
+    defaultBtn.textContent = strings.batchDefault;
     stealthBtn.textContent = strings.batchStealth;
     keepBtn.textContent = strings.batchKeep;
-    defaultBtn.textContent = strings.batchDefault;
 
     const noneSelected = state.selectedPkgs.size === 0 || state.batchBusy;
-    fullBtn.disabled = noneSelected;
+    defaultBtn.disabled = noneSelected;
     stealthBtn.disabled = noneSelected;
     keepBtn.disabled = noneSelected;
-    defaultBtn.disabled = noneSelected;
     document.getElementById("btn-select-all").disabled = state.batchBusy || eligible === 0;
     document.getElementById("btn-invert-sel").disabled = state.batchBusy || eligible === 0;
     document.getElementById("btn-clear-sel").disabled = state.batchBusy || state.selectedPkgs.size === 0;
@@ -960,8 +932,6 @@
       return;
     }
 
-    const restoreUnscoped = state.snapshot.conf.restore_unscoped === "1" && state.snapshot.scopeMode !== "none";
-    const restoreAllApps = state.snapshot.conf.restore_all_apps === "1";
     const stock = state.snapshot.runtime.stock_mfr || "Stock";
 
     const frag = document.createDocumentFragment();
@@ -1009,22 +979,18 @@
       };
 
       if (info.customMode === "full") addBadge(strings.badgeCustomFull(stock), "pill-ok");
-      else if (info.customMode === "stealth") addBadge(strings.badgeCustomStealth, "pill-tonal");
-      else if (info.customMode === "keep") addBadge(strings.badgeCustomKeep, "pill-tonal");
+      else if (info.customMode === "stealth") addBadge(strings.badgeCustomStealth(stock), "pill-tonal");
+      else if (info.customMode === "keep") addBadge(strings.badgeCustomKeep(rkp), "pill-tonal");
       else if (info.isLocked) addBadge(strings.badgeLocked, "pill-warn");
-      else if (info.isGms) addBadge(strings.badgeGms, "pill-ok");
+      else if (info.isGms) addBadge(strings.badgeGms(stock), "pill-ok");
       else if (info.isPixel) {
-        addBadge(info.inScope ? strings.badgePixelRkp : strings.badgePixelSys, "pill-ok");
+        addBadge(info.inScope ? strings.badgePixelRkp(stock) : strings.badgePixelSys(stock), "pill-ok");
       } else if (info.isDetector) {
-        addBadge(strings.badgeDetector, "pill-warn");
-      } else if (restoreUnscoped) {
-        if (!info.inScope) addBadge(strings.badgeUnscopedAuto(stock), "pill-ok");
-        else addBadge(strings.badgeGlobal(rkp), "pill-muted");
-      } else if (restoreAllApps) {
-        if (pkgObj.packageName === "com.android.vending" && info.inScope) addBadge(strings.badgeGlobal(rkp), "pill-muted");
-        else addBadge(strings.badgeAllAuto(stock), "pill-ok");
+        addBadge(strings.badgeDetector(rkp), "pill-warn");
+      } else if (pkgObj.packageName === "com.android.vending" && info.inScope) {
+        addBadge(strings.badgeKeepAuto(rkp), "pill-muted");
       } else {
-        addBadge(strings.badgeGlobal(rkp), "pill-muted");
+        addBadge(strings.badgeAutoStock(stock), "pill-ok");
       }
 
       if (info.inScope) addBadge(strings.badgeInScope, "pill-tonal");
@@ -1087,7 +1053,7 @@
       [strings.kvLabels.omk_mfr, s.omkMfr || "-"],
       [strings.kvLabels.scope_mode, s.scopeMode],
       [strings.kvLabels.rules_count, String(s.gmsRules.size + s.pixelRules.size)],
-      [strings.kvLabels.custom_count, `${s.fullSet.size} full / ${s.stealthSet.size} stealth / ${s.keepSet.size} keep`],
+      [strings.kvLabels.custom_count, strings.customCounts(s.stealthSet.size, s.keepSet.size, s.fullSet.size)],
     ]);
   }
 
@@ -1098,6 +1064,7 @@
     const bar = document.getElementById("conf-dirty-bar");
     bar.textContent = strings.confDirtyNote;
     bar.classList.toggle("hidden", !dirty);
+    document.getElementById("btn-save-conf").classList.toggle("hidden", !dirty);
   }
 
   function renderSettingsAndLogs(companionText) {
@@ -1116,6 +1083,10 @@
     document.getElementById("btn-copy-log").textContent = strings.copyLog;
     document.getElementById("btn-refresh-log").textContent = strings.refreshLog;
     document.getElementById("btn-clear-log").textContent = strings.clearLog;
+    const [debugTitle, debugDesc] = strings.confLabels.debug;
+    document.getElementById("log-debug-title").textContent = debugTitle;
+    document.getElementById("log-debug-desc").textContent = debugDesc;
+    document.getElementById("log-debug-toggle").checked = s.conf.debug === "1";
 
     const list = document.getElementById("cfg-list");
     const edits = new Map();
@@ -1125,12 +1096,7 @@
     list.textContent = "";
     const keys = [
       "sync_omk",
-      "protect_gms",
-      "protect_pixel",
-      "restore_all_apps",
-      "restore_unscoped",
       "spoof_vendor",
-      "debug",
     ];
     for (const key of keys) {
       const [title, desc] = strings.confLabels[key];
@@ -1189,40 +1155,36 @@
     else noteEl.textContent = strings.outScopeNote;
 
     const warnEl = document.getElementById("sheet-detector-warn");
-    const riskyRestore = info.isDetector || info.inScope || info.isGms;
+    const riskyRestore = info.isDetector || info.inScope || info.isGms || info.isPixel;
     warnEl.textContent = strings.warnDetector;
     warnEl.classList.toggle("hidden", !riskyRestore || info.isLocked);
 
     const opts = document.getElementById("sheet-options");
     opts.textContent = "";
 
-    const restoreUnscoped = state.snapshot.conf.restore_unscoped === "1" && state.snapshot.scopeMode !== "none";
-    const restoreAllApps = state.snapshot.conf.restore_all_apps === "1";
+    const stock = state.snapshot.runtime.stock_mfr || "Stock";
+    const rkp = state.snapshot.runtime.rkp_mfr || "RKP";
+    const isOmk = state.snapshot.runtime.provider === "omk";
 
-    let defaultDesc = strings.modeDefaultDesc;
-    if (!info.isLocked && !info.isGms && !info.isPixel) {
-      if (info.isDetector) {
-        defaultDesc = strings.modeDefaultDescDetector;
-      } else if (restoreUnscoped) {
-        defaultDesc = strings.modeDefaultDescUnscoped(info.inScope);
-      } else if (restoreAllApps) {
-        defaultDesc = (pkgObj.packageName === "com.android.vending" && info.inScope)
-          ? strings.modeDefaultDescVendingScope
-          : strings.modeDefaultDescAllAuto;
-      }
+    let defaultDesc;
+    if (info.isLocked) {
+      defaultDesc = strings.modeDefaultDescLocked(rkp);
+    } else if (info.isGms) {
+      defaultDesc = strings.modeDefaultDescGms(stock, rkp, !isOmk || info.inScope);
+    } else if (info.isPixel) {
+      defaultDesc = strings.modeDefaultDescPixel(stock, rkp, info.inScope);
+    } else if (info.isDetector) {
+      defaultDesc = strings.modeDefaultDescDetector(rkp);
+    } else if (pkgObj.packageName === "com.android.vending" && info.inScope) {
+      defaultDesc = strings.modeDefaultDescVendingScope(rkp);
+    } else {
+      defaultDesc = strings.modeDefaultDescAuto(stock, rkp, isOmk && info.inScope);
     }
 
-    const choices = [
-      ["default", strings.modeDefaultTitle, defaultDesc],
-      ["full", strings.modeFullTitle, strings.modeFullDesc],
-      ["stealth", strings.modeStealthTitle, strings.modeStealthDesc],
-      ["keep", strings.modeKeepTitle, strings.modeKeepDesc],
-    ];
-
-    for (const [mode, title, desc] of choices) {
+    const buildModeButton = (mode, title, desc, secondary) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = `mode-opt${info.customMode === mode ? " selected" : ""}`;
+      btn.className = `mode-opt${secondary ? " mode-opt-secondary" : ""}${info.customMode === mode ? " selected" : ""}`;
       btn.disabled = state.modeBusy || (info.isLocked && mode !== "default");
 
       const strong = document.createElement("strong");
@@ -1240,8 +1202,26 @@
         }
       }
       btn.onclick = () => selectPackageMode(pkgObj.packageName, mode, confirmMsg);
-      opts.appendChild(btn);
+      return btn;
+    };
+
+    const primaryChoices = [
+      ["default", strings.modeDefaultTitle, defaultDesc],
+      ["stealth", strings.modeStealthTitle, strings.modeStealthDesc(stock)],
+      ["keep", strings.modeKeepTitle, strings.modeKeepDesc(rkp)],
+    ];
+    for (const [mode, title, desc] of primaryChoices) {
+      opts.appendChild(buildModeButton(mode, title, desc, false));
     }
+
+    const advWrap = document.createElement("div");
+    advWrap.className = "mode-advanced-group";
+    const advLabel = document.createElement("div");
+    advLabel.className = "mode-advanced-label";
+    advLabel.textContent = strings.advancedLabel;
+    advWrap.appendChild(advLabel);
+    advWrap.appendChild(buildModeButton("full", strings.modeFullTitle, strings.modeFullDesc(stock, rkp), true));
+    opts.appendChild(advWrap);
 
     const restartBtn = document.getElementById("sheet-restart-btn");
     restartBtn.textContent = strings.restartApp;
@@ -1289,8 +1269,11 @@
     const targets = Array.from(state.selectedPkgs).filter((pkg) => !LOCKED_PROCESSES.has(pkg));
     if (targets.length === 0) return;
 
+    const modeLabel = mode === "stealth"
+      ? strings.batchStealth
+      : (mode === "keep" ? strings.batchKeep : strings.batchDefault);
     const pkgMap = new Map(state.packages.map((p) => [p.packageName, p]));
-    if (mode === "full" || mode === "stealth") {
+    if (mode === "stealth") {
       let detectorCount = 0;
       let inScopeCount = 0;
       let protectedRuleCount = 0;
@@ -1307,11 +1290,11 @@
       }
 
       if (detectorCount > 0 || inScopeCount > 0 || protectedRuleCount > 0) {
-        if (!window.confirm(strings.confirmBatchRisk(targets.length, mode, detectorCount, inScopeCount, protectedRuleCount))) {
+        if (!window.confirm(strings.confirmBatchRisk(targets.length, modeLabel, detectorCount, inScopeCount, protectedRuleCount))) {
           return;
         }
       } else if (systemCount > 0 || targets.length >= 20) {
-        if (!window.confirm(strings.confirmBatchPlain(targets.length, mode, systemCount))) {
+        if (!window.confirm(strings.confirmBatchPlain(targets.length, modeLabel, systemCount))) {
           return;
         }
       }
@@ -1330,7 +1313,7 @@
           return;
         }
       } else if (systemCount > 0 || targets.length >= 20) {
-        if (!window.confirm(strings.confirmBatchPlain(targets.length, mode, systemCount))) {
+        if (!window.confirm(strings.confirmBatchPlain(targets.length, modeLabel, systemCount))) {
           return;
         }
       }
@@ -1346,8 +1329,7 @@
         state.snapshot.fullSet.delete(pkg);
         state.snapshot.stealthSet.delete(pkg);
         state.snapshot.keepSet.delete(pkg);
-        if (mode === "full") state.snapshot.fullSet.add(pkg);
-        else if (mode === "stealth") state.snapshot.stealthSet.add(pkg);
+        if (mode === "stealth") state.snapshot.stealthSet.add(pkg);
         else if (mode === "keep") state.snapshot.keepSet.add(pkg);
       }
       state.pendingRestartPkgs = Array.from(new Set([
@@ -1357,7 +1339,7 @@
       state.multiSelect = false;
       state.selectedPkgs.clear();
       renderAll();
-      showToast(strings.toastBatchSaved(targets.length, mode));
+      showToast(strings.toastBatchSaved(targets.length, modeLabel));
     } catch (err) {
       showToast(strings.toastError(err.message));
     } finally {
@@ -1483,7 +1465,7 @@
     renderSettingsAndLogs(compLog);
   }
 
-  function bindMutation(ids, action) {
+  function bindMutation(ids, action, prop = "onclick") {
     const buttons = ids.map((id) => document.getElementById(id));
     const run = async () => {
       if (buttons.some((btn) => btn.disabled)) return;
@@ -1496,7 +1478,7 @@
         buttons.forEach((btn) => { btn.disabled = false; });
       }
     };
-    buttons.forEach((btn) => { btn.onclick = run; });
+    buttons.forEach((btn) => { btn[prop] = run; });
   }
 
   function bindEvents() {
@@ -1595,10 +1577,9 @@
       renderBatchControls();
     };
 
-    document.getElementById("btn-batch-full").onclick = () => applyBatchMode("full");
+    document.getElementById("btn-batch-default").onclick = () => applyBatchMode("default");
     document.getElementById("btn-batch-stealth").onclick = () => applyBatchMode("stealth");
     document.getElementById("btn-batch-keep").onclick = () => applyBatchMode("keep");
-    document.getElementById("btn-batch-default").onclick = () => applyBatchMode("default");
 
     document.getElementById("btn-batch-restart").onclick = async () => {
       if (state.batchBusy || state.pendingRestartPkgs.length === 0) return;
@@ -1632,27 +1613,26 @@
       renderBatchRestartBanner();
     };
 
-    document.getElementById("root-banner-action").onclick = async () => {
-      try {
-        const targets = JSON.parse(document.getElementById("root-mgr-banner").dataset.targets || "[]");
-        if (targets.length === 0) return;
-        if (window.ksu) await execRoot(batchCtrlCmd("full", targets));
-        for (const pkg of targets) {
-          state.snapshot.stealthSet.delete(pkg);
-          state.snapshot.keepSet.delete(pkg);
-          state.snapshot.fullSet.add(pkg);
-        }
-        renderAll();
-        showToast(t().toastSaved);
-      } catch (err) {
-        showToast(t().toastError(err.message));
-      }
-    };
-
     const clearHotApplyOutput = () => {
       document.querySelectorAll(".hot-apply-output").forEach((el) => {
         el.classList.add("hidden");
         el.textContent = "";
+      });
+    };
+
+    const showHotApplyError = async (err) => {
+      const msg = [err?.stderr, err?.stdout].filter(Boolean).join("\n") || err?.message || String(err);
+      document.querySelectorAll(".hot-apply-output").forEach((el) => {
+        el.classList.remove("hidden");
+        el.textContent = msg;
+      });
+      await refreshAll(true);
+      throw err;
+    };
+
+    const discardConfEdits = () => {
+      document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
+        el.checked = el.defaultChecked;
       });
     };
 
@@ -1667,12 +1647,7 @@
         });
         await refreshAll(true);
       } catch (err) {
-        const msg = err?.message || String(err);
-        panels.forEach((el) => {
-          el.classList.remove("hidden");
-          el.textContent = msg;
-        });
-        throw err;
+        await showHotApplyError(err);
       }
     });
 
@@ -1687,35 +1662,61 @@
       document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
         vals[el.dataset.confKey] = el.checked ? "1" : "0";
       });
-      if (window.ksu) {
-        await execRoot(ctrlCmd([
-          "set-conf",
-          vals.sync_omk || "1",
-          vals.protect_gms || "1",
-          vals.protect_pixel || "1",
-          vals.spoof_vendor || "0",
-          vals.debug || "0",
-          vals.restore_unscoped || "0",
-          vals.restore_all_apps || "1",
-        ]));
+      try {
+        if (window.ksu) {
+          await execRoot(ctrlCmd([
+            "set-conf",
+            vals.sync_omk || "1",
+            vals.spoof_vendor || "0",
+            state.snapshot.conf.debug || "0",
+          ]));
+        }
+        Object.assign(state.snapshot.conf, vals);
+        document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
+          el.defaultChecked = vals[el.dataset.confKey] === "1";
+        });
+        if (await refreshAll(true)) showToast(t().toastConfSaved);
+      } catch (err) {
+        discardConfEdits();
+        await showHotApplyError(err);
       }
-      Object.assign(state.snapshot.conf, vals);
-      document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
-        el.defaultChecked = vals[el.dataset.confKey] === "1";
-      });
-      if (await refreshAll(true)) showToast(t().toastConfSaved);
     });
+
+    bindMutation(["log-debug-toggle"], async () => {
+      clearHotApplyOutput();
+      const conf = state.snapshot.conf;
+      const next = document.getElementById("log-debug-toggle").checked ? "1" : "0";
+      try {
+        if (window.ksu) {
+          await execRoot(ctrlCmd([
+            "set-conf",
+            conf.sync_omk || "1",
+            conf.spoof_vendor || "0",
+            next,
+          ]));
+        }
+        conf.debug = next;
+        if (await refreshAll(true)) {
+          showToast(next === "1" ? t().toastDebugOn : t().toastDebugOff);
+        }
+      } catch (err) {
+        await showHotApplyError(err);
+      }
+    }, "onchange");
 
     bindMutation(["btn-reset-conf"], async () => {
       const strings = t();
       if (!window.confirm(strings.confirmResetConf)) return;
       clearHotApplyOutput();
-      if (window.ksu) await execRoot(ctrlCmd(["reset-conf"]));
-      Object.assign(state.snapshot.conf, DEFAULT_CONF);
-      document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
-        el.checked = el.defaultChecked;
-      });
-      if (await refreshAll(true)) showToast(t().toastResetConf);
+      try {
+        if (window.ksu) await execRoot(ctrlCmd(["reset-conf"]));
+        Object.assign(state.snapshot.conf, DEFAULT_CONF);
+        discardConfEdits();
+        if (await refreshAll(true)) showToast(t().toastResetConf);
+      } catch (err) {
+        discardConfEdits();
+        await showHotApplyError(err);
+      }
     });
 
     bindMutation(["btn-reset-lists"], async () => {

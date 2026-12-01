@@ -58,11 +58,7 @@ read_state_field() {
 }
 
 CFG_SYNC_OMK=1
-CFG_PROTECT_GMS=1
-CFG_PROTECT_PIXEL=1
 CFG_SPOOF_VENDOR=0
-CFG_RESTORE_UNSCOPED=0
-CFG_RESTORE_ALL_APPS=1
 CFG_DEBUG=0
 
 load_user_conf() {
@@ -71,11 +67,7 @@ load_user_conf() {
     raw=$(printf '%s' "$raw" | tr -d '\r')
     case "$raw" in
       sync_omk=0|sync_omk=1) CFG_SYNC_OMK="${raw#*=}" ;;
-      protect_gms=0|protect_gms=1) CFG_PROTECT_GMS="${raw#*=}" ;;
-      protect_pixel=0|protect_pixel=1) CFG_PROTECT_PIXEL="${raw#*=}" ;;
       spoof_vendor=0|spoof_vendor=1) CFG_SPOOF_VENDOR="${raw#*=}" ;;
-      restore_unscoped=0|restore_unscoped=1) CFG_RESTORE_UNSCOPED="${raw#*=}" ;;
-      restore_all_apps=0|restore_all_apps=1) CFG_RESTORE_ALL_APPS="${raw#*=}" ;;
       debug=0|debug=1) CFG_DEBUG="${raw#*=}" ;;
     esac
   done < "$CONF_FILE"
@@ -144,15 +136,12 @@ com.google.android.apps.pixel.tabby
 refresh_scope_rules() {
   ensure_state_dir || return 1
 
-  gms_block=""
-  if [ "$CFG_PROTECT_GMS" = "1" ]; then
-    gms_block="exact|gms|com.google.android.gms
+  gms_block="exact|gms|com.google.android.gms
 exact|gms|com.google.android.gms:persistent
 "
-  fi
 
   pixel_block=""
-  if [ "$CFG_PROTECT_PIXEL" = "1" ] && is_pixel_hardware; then
+  if is_pixel_hardware; then
     pm_list=""
     if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
       if command -v pm >/dev/null 2>&1; then
@@ -386,8 +375,6 @@ rkp_mfr=${rkp_mfr}
 stock_mfr=${stock_mfr}
 stock_attest_mfr=${stock_attest}
 spoof_vendor=${CFG_SPOOF_VENDOR}
-restore_unscoped=${CFG_RESTORE_UNSCOPED}
-restore_all_apps=${CFG_RESTORE_ALL_APPS}
 debug=${CFG_DEBUG}
 "
   write_file_atomic "$STATE_FILE" "$body" 0644
@@ -441,6 +428,7 @@ $cur_m
     is_valid_mfr "$cur_a" && SAVED_STOCK_ATTEST="$cur_a"
   elif [ "$1" = "--hot-apply" ]; then
     pre_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+    pre_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
     if [ -n "$RESETPROP_BIN" ]; then
       is_valid_mfr "$SAVED_STOCK_MFR" && "$RESETPROP_BIN" -n ro.product.manufacturer "$SAVED_STOCK_MFR"
       is_valid_mfr "$SAVED_STOCK_ATTEST" && "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$SAVED_STOCK_ATTEST"
@@ -468,12 +456,19 @@ $cur_m
   if [ "$1" = "--hot-apply" ]; then
     echo "$msg"
     if is_valid_mfr "$SAVED_STOCK_MFR"; then
-      if [ "$pre_mfr" != "$SAVED_STOCK_MFR" ] || [ "$OMK_RESTORED" = "1" ]; then
+      need_stop=0
+      [ "$pre_mfr" != "$SAVED_STOCK_MFR" ] && need_stop=1
+      is_valid_mfr "$SAVED_STOCK_ATTEST" && [ "$pre_attest" != "$SAVED_STOCK_ATTEST" ] && need_stop=1
+      [ "$OMK_RESTORED" = "1" ] && need_stop=1
+      if [ "$need_stop" = "1" ]; then
         echo "New app launches use stock '$SAVED_STOCK_MFR'. Force-stop running apps to pick it up."
       fi
       if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$SAVED_STOCK_MFR" ]; then
         echo "The running system_server keeps '$boot_mfr' until it restarts."
       fi
+    fi
+    if [ -n "$PREV_RKP_MFR" ]; then
+      echo "Apps in keystore scope may need to sign in or re-enroll biometrics/payments if the provider retired keys bound to the previous keybox; reboot for detection-sensitive use."
     fi
   fi
   exit 0
@@ -602,24 +597,40 @@ PIX_COUNT=0
 if [ -r "$RULES_FILE" ]; then
   grep -q '|com\.google\.android\.GoogleCamera$' "$RULES_FILE" 2>/dev/null && CAM_STATE="protected"
   grep -q '^exact|gms|' "$RULES_FILE" 2>/dev/null && GMS_STATE="protected"
-  PIX_COUNT=$(grep -c '^pkg|pixel|' "$RULES_FILE" 2>/dev/null || echo 0)
+  PIX_COUNT=$(grep -c '^pkg|pixel|' "$RULES_FILE" 2>/dev/null || true)
+  [ -n "$PIX_COUNT" ] || PIX_COUNT=0
 fi
 
 if [ "$prop_failed" != "1" ]; then
-  msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
+  if [ "$OMK_STATE" = "failed" ]; then
+    msg="Failed: could not sync OMK config.toml to '$KEYBOX_MFR' ($KEYBOX_LABEL, OMK=failed, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
+  else
+    msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
+  fi
   write_file_atomic "$STATUS_LOG" "$msg
 " 0644
   set_module_description "$msg"
 fi
 
 if [ "$1" = "--hot-apply" ]; then
-  echo "$msg"
+  if [ "$OMK_STATE" = "failed" ]; then
+    echo "$msg" >&2
+  else
+    echo "$msg"
+  fi
   if [ "$CUR_MFR" != "$KEYBOX_MFR" ] || [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] || [ "$OMK_MODIFIED" = "1" ]; then
     echo "New app launches use '$KEYBOX_MFR'. Force-stop running apps to pick it up."
   else
     echo "Manufacturer properties already aligned."
   fi
+  if [ -n "$PREV_RKP_MFR" ] && [ "$PREV_RKP_MFR" != "$KEYBOX_MFR" ]; then
+    echo "Apps in keystore scope may need to sign in or re-enroll biometrics/payments if the provider retired keys bound to the previous keybox; reboot for detection-sensitive use."
+  fi
   if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$KEYBOX_MFR" ]; then
     echo "The running system_server keeps '$boot_mfr' until it restarts."
   fi
+  if [ "$OMK_STATE" = "failed" ]; then
+    exit 1
+  fi
 fi
+exit 0

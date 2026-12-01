@@ -21,9 +21,10 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   `Error::Km(r#CANNOT_ATTEST_IDS)` / `errorState = 5`.
 - **Magic Cue & GMS Phenotype (Japanese / Multi-Locale Support)**: Restores
   `Build.MANUFACTURER` and `ro.product.manufacturer` = `Google` inside
-  `com.google.android.gms` and `com.google.android.gms:persistent`, preventing
-  Phenotype from downgrading Pixel-exclusive flags such as
-  `PsiEligibility__supported_locales_list` (which otherwise drops non-US
+  `com.google.android.gms` and `com.google.android.gms:persistent` (while
+  aligning `manufacturer_for_attestation` with OMK routing or keeping RKP on
+  other providers), preventing Phenotype from downgrading Pixel-exclusive flags
+  such as `PsiEligibility__supported_locales_list` (which otherwise drops non-US
   locales such as `ja` / `ja-JP` when spoofing a third-party OEM globally)
   while keeping `com.google.android.gms.unstable` and `com.google.android.gms:snet`
   untouched.
@@ -34,24 +35,55 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   out-of-scope apps falling back to hardware System KeyMint (Google VPN, Private
   Compute Services `com.google.android.as.oss`, Pixel Satellite `stargate`,
   Pixel Camera) automatically get stock `manufacturer_for_attestation`.
-- **Zero Hook Footprint in Detectors**: Environment detectors receive global
-  `resetprop -n` properties aligned with OMK `[device].manufacturer` and the
-  Zygisk library calls `DLCLOSE_MODULE_LIBRARY` immediately without hooking.
+- **No Hooks in Detectors & Pass-Through Processes**: Environment detectors,
+  Play Integrity workers (`com.google.android.gms.unstable`,
+  `com.google.android.gms:snet`, `com.google.android.gms:droidguard`), GMS
+  sub-processes (`com.google.android.gms:*` except `:persistent`), sandboxed
+  renderers, and in-scope Play Store (`com.android.vending`) receive global
+  `resetprop -n` properties aligned with OMK `[device].manufacturer` and unload
+  via `DLCLOSE_MODULE_LIBRARY` with no hooks (`android.os.Build` fields are
+  only rewritten after a live keybox switch).
 - **Built-in WebUI (KernelSU / APatch / WebUI-X)**: Material You WebUI (`webroot/`)
   to search installed apps (by app name, package name, or UID), filter across
   `All`, `Detectors`, `Scope`, `Custom`, `User`, `Google`, and `System` chips,
-  manage `user_full.list` / `user_stealth.list` / `user_keep.list` overrides
-  (single or batch multi-select with Select All / Invert / Clear and one-tap
-  **Stop Changed**), toggle `user.conf`, trigger hot-apply, and copy live logs
-  without editing files manually.
+  manage per-app choices (**Auto (recommended)**, **Force stock OEM**, **Keep
+  keybox OEM**, and **Advanced: Stock OEM + SystemProperties hooks**; single or
+  batch multi-select with **Auto** / **Force stock** / **Keep keybox** and
+  one-tap **Stop Changed**), adjust `user.conf` settings (OMK sync and vendor
+  override in Settings; immediate Companion debug log switch in Logs),
+  trigger Hot Apply, and copy live logs without editing files manually.
+
+## Built-in Default Policy
+
+| Process / Category | `Build.MANUFACTURER` | `Build.MANUFACTURER_FOR_ATTESTATION` | Hooks (`libandroid_runtime.so`) |
+|---|---|---|---|
+| Play Integrity workers (`gms.unstable`, `gms:snet`, `gms:droidguard`) | Keybox OEM | Keybox OEM | None (`dlclose`) |
+| Detectors (`detectors.list`), GMS sub-processes (`com.google.android.gms:*` except `:persistent`), `:sandboxed_process`, scoped `com.android.vending` | Keybox OEM | Keybox OEM | None (`dlclose`) |
+| GMS Phenotype (`com.google.android.gms`, `com.google.android.gms:persistent`) | Stock OEM | Keybox OEM if OMK-routed (or non-OMK provider); Stock OEM if outside OMK scope | SystemProperties hooks + Java `Build` |
+| Pixel apps (`scope.rules`) | Stock OEM | Keybox OEM if routed by provider; Stock OEM otherwise | SystemProperties hooks + Java `Build` |
+| Ordinary apps (user & system) | Stock OEM | Keybox OEM if OMK-routed; Stock OEM otherwise | None (`Build` fields only, `dlclose`) |
+
+Per-app choices in the WebUI:
+
+- **Auto (recommended)**: Removes any custom entry and follows the built-in policy above.
+- **Force stock OEM** (`user_stealth.list`): Always displays the stock OEM via Java `Build` fields with no hooks (attestation keeps the keybox OEM when OMK-routed, or stock otherwise); useful for detectors or apps otherwise kept on the keybox OEM.
+- **Keep keybox OEM** (`user_keep.list`): Always keeps the keybox OEM with no hooks.
+- **Advanced — Stock OEM + SystemProperties hooks** (`user_full.list`): Also hooks Android's `SystemProperties` in `libandroid_runtime.so` (`__system_property_get`, `__system_property_read_callback`), leaving the module loaded and hooks visible. This covers only `libandroid_runtime.so`; app native code calling libc property APIs directly still observes the global keybox OEM.
+
+> **Note:** Pixel/GMS handling relies on a maintained package list and `com.google.android.apps.pixel.*` prefix matching when generating `scope.rules`; newly introduced Pixel system apps outside that list may need a module update.
 
 ## Applying changes without reboot
 
-After switching keyboxes, select **Hot Apply**. The WebUI shows the result.
+After switching keyboxes, select **Hot Apply**. The WebUI shows the result (and reports an error with exit status `1` if OMK `config.toml` sync fails).
 New app processes use the current manufacturer values for their scope. Force-stop
 and reopen running apps to pick up the change. The running `system_server`
-instance keeps its value until it restarts. Processes forked from an
+instance keeps its boot value until it restarts. Processes forked from an
 already-running WebView zygote or app zygote keep their parent's values.
+
+When switching keybox OEMs, apps in Keystore scope may need to sign in again or
+re-enroll biometrics/payments if the provider retired keys bound to the previous
+keybox. A reboot is recommended for detection-sensitive use, and older OMK builds
+that cache device IDs in memory may require a KeyMint restart or reboot.
 
 On KernelSU whose installer supports hot install (`KSU_HAS_HOT_INSTALL`), the
 update is applied right away in app mode when the active module is enabled,
@@ -102,22 +134,25 @@ services on Google Pixel devices:
   - Captures genuine pre-boot stock properties once per boot. Stores the kernel boot ID
     and Zygote's boot manufacturer in `/data/adb/rkp_scope/boot.state`.
   - Applies global `ro.product.manufacturer` and `ro.product.manufacturer_for_attestation`
-    via `resetprop -n` (so detectors pass natively with zero Zygisk traces), and
-    atomically updates OMK `config.toml [device].manufacturer` preserving file
-    ownership (`1017:1017`) and SELinux context.
+    via `resetprop -n`, and atomically updates OMK `config.toml [device].manufacturer`
+    preserving file ownership (`1017:1017`) and SELinux context.
   - Writes a single runtime snapshot (`/data/adb/rkp_scope/runtime.state`) and
     target scope rules (`/data/adb/rkp_scope/scope.rules`).
 - **Zygisk Companion + Hook (`arm64-v8a.so`)**:
-  - Restored processes get stock `Build.MANUFACTURER` /
-    `Build.MANUFACTURER_FOR_ATTESTATION`; after a live keybox switch,
-    pass-through processes get the current global values (no writes otherwise).
-    Pass-through processes such as detectors and GMS attestation
-    workers (`com.google.android.gms.unstable`, `com.google.android.gms:snet`)
-    unload the library via `DLCLOSE_MODULE_LIBRARY`.
+  - Restored processes get stock `Build.MANUFACTURER` and OMK-scope-aware
+    `Build.MANUFACTURER_FOR_ATTESTATION` (for ordinary apps and `user_*` lists,
+    OMK-routed apps keep the RKP attestation value while others restore stock;
+    non-OMK providers restore stock attestation for ordinary apps). Pass-through
+    processes (detectors, Play Integrity workers `com.google.android.gms.unstable`
+    / `com.google.android.gms:snet`, GMS sub-processes, `:sandboxed_process`,
+    scoped Play Store, and `user_keep.list`) install no hooks, unload via
+    `DLCLOSE_MODULE_LIBRARY`, and only rewrite `Build` fields after a live
+    keybox switch (no writes on normal boots).
   - For GMS Phenotype processes (`com.google.android.gms`,
     `com.google.android.gms:persistent`), restores `Build.MANUFACTURER` /
-    `ro.product.manufacturer` while leaving `manufacturer_for_attestation` on the
-    active RKP manufacturer.
+    `ro.product.manufacturer` with hooks; under OMK, `manufacturer_for_attestation`
+    follows OMK routing (RKP when routed, stock otherwise), and under non-OMK
+    providers it stays on the active RKP manufacturer.
   - For Pixel apps (`scope.rules`), evaluates the active Keystore provider's
     routing configuration at process launch (`config.toml` + `injector.toml`
     `scoop`/`deny_packages` for OMK, or `target.txt` for TrickyStore/TEESimulator):
@@ -126,16 +161,20 @@ services on Google Pixel devices:
       `manufacturer_for_attestation` back to the captured stock value (`Google`),
       resolved via `dl_iterate_phdr` + `/proc/self/maps` PLT hooks on
       `libandroid_runtime.so` and `android.os.Build` static field injection.
+  - `SystemProperties` PLT hooks (`libandroid_runtime.so`) + Java restoration apply
+    only to Pixel/GMS `scope.rules` and `user_full.list` (and do not affect app
+    native libc property reads); ordinary default restoration and
+    `user_stealth.list` rewrite Java `Build` fields only and unload without hooks.
 
 ## Runtime Files (`/data/adb/rkp_scope/`)
 
 - `runtime.state`: active state snapshot read by the Zygisk companion.
-- `scope.rules`: auto-generated GMS/Pixel package rules refreshed at boot and install.
+- `scope.rules`: auto-generated GMS/Pixel package rules refreshed at boot and install from the maintained Pixel list and `com.google.android.apps.pixel.*` packages.
 - `detectors.list`: preset environment/attestation detector package list kept on global RKP by default (synced from the module on boot/install).
-- `user.conf` *(optional)*: `sync_omk=1`, `protect_gms=1`, `protect_pixel=1`, `restore_all_apps=1`, `restore_unscoped=0`, `spoof_vendor=0`, `debug=0`. With `restore_all_apps=1` (enabled by default), non-protected user and system apps automatically restore stock OEM while preset detectors (`detectors.list`), Play Integrity workers, GMS internal sub-processes, Keystore-scoped Play Store, and Pixel/GMS `scope.rules` stay protected; enable `restore_unscoped=1` to instead restrict auto-restoration to apps outside OMK `scoop` or TrickyStore / TEESimulator `target.txt`.
-- `user_full.list` *(optional)*: newline-separated package names for full native + Java stock restore.
-- `user_stealth.list` *(optional)*: newline-separated package names for Java `Build` field restore followed by immediate `dlclose`.
-- `user_keep.list` *(optional)*: newline-separated package names exempted from automatic user-app / unscoped stock restoration (forced zero-hook RKP pass-through).
+- `user.conf` *(optional)*: `sync_omk=1`, `spoof_vendor=0`, `debug=0` (Settings shows OMK sync and vendor override; the Companion debug log switch is in the Logs card and applies immediately; most users do not need to change these; unknown legacy keys are ignored).
+- `user_full.list` *(optional)*: newline-separated package names for **Stock OEM + SystemProperties hooks** (`libandroid_runtime.so` + Java `Build`; keeps RKP attestation when OMK-routed).
+- `user_stealth.list` *(optional)*: newline-separated package names for **Force stock OEM** (Java `Build` field restore followed by immediate `dlclose`, no hooks; keeps RKP attestation when OMK-routed).
+- `user_keep.list` *(optional)*: newline-separated package names for **Keep keybox OEM** (exempted from automatic stock restoration, no hooks).
 - `companion.log` *(when `debug=1`)*: bounded Zygisk companion decision trace.
 
 ## Build & Test

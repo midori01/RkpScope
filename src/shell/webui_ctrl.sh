@@ -189,10 +189,11 @@ emit_provider_scope() {
           if (ln == "" || substr(ln, 1, 1) == "#") next
           if (substr(ln, 1, 1) == "[") {
             sec = ln
-            gsub(/[][ \t]/, "", sec)
+            sub(/\].*$/, "", sec)
+            gsub(/[[ \t]/, "", sec)
             next
           }
-          if (sec == "main" && ln ~ /^backend[ \t]*=/) {
+          if ((sec == "main" && ln ~ /^backend[ \t]*=/) || (sec == "" && ln ~ /^main\.backend[ \t]*=/)) {
             sub(/^[^=]*=[ \t]*/, "", ln)
             sub(/[ \t]*#.*$/, "", ln)
             gsub(/["\047 \t]/, "", ln)
@@ -234,7 +235,8 @@ emit_provider_scope() {
 
           if (in_arr == "" && substr(ln, 1, 1) == "[") {
             sec = ln
-            gsub(/[][ \t]/, "", sec)
+            sub(/\].*$/, "", sec)
+            gsub(/[[ \t]/, "", sec)
             next
           }
 
@@ -327,28 +329,20 @@ emit_provider_scope() {
 
 read_conf_summary() {
   sync_omk=1
-  protect_gms=1
-  protect_pixel=1
   spoof_vendor=0
-  restore_unscoped=0
-  restore_all_apps=1
   debug=0
   if [ -r "$CONF_FILE" ]; then
     while IFS= read -r raw || [ -n "$raw" ]; do
       raw=$(printf '%s' "$raw" | tr -d '\r')
       case "$raw" in
         sync_omk=0|sync_omk=1) sync_omk="${raw#*=}" ;;
-        protect_gms=0|protect_gms=1) protect_gms="${raw#*=}" ;;
-        protect_pixel=0|protect_pixel=1) protect_pixel="${raw#*=}" ;;
         spoof_vendor=0|spoof_vendor=1) spoof_vendor="${raw#*=}" ;;
-        restore_unscoped=0|restore_unscoped=1) restore_unscoped="${raw#*=}" ;;
-        restore_all_apps=0|restore_all_apps=1) restore_all_apps="${raw#*=}" ;;
         debug=0|debug=1) debug="${raw#*=}" ;;
       esac
     done < "$CONF_FILE"
   fi
-  printf 'sync_omk=%s\nprotect_gms=%s\nprotect_pixel=%s\nspoof_vendor=%s\nrestore_unscoped=%s\nrestore_all_apps=%s\ndebug=%s\n' \
-    "$sync_omk" "$protect_gms" "$protect_pixel" "$spoof_vendor" "$restore_unscoped" "$restore_all_apps" "$debug"
+  printf 'sync_omk=%s\nspoof_vendor=%s\ndebug=%s\n' \
+    "$sync_omk" "$spoof_vendor" "$debug"
 }
 
 is_system_critical_restart() {
@@ -563,14 +557,11 @@ case "$cmd" in
     ;;
 
   set-conf)
-    sync_omk="${2:-}"
-    protect_gms="${3:-}"
-    protect_pixel="${4:-}"
-    spoof_vendor="${5:-}"
-    debug="${6:-}"
-    restore_unscoped="${7:-0}"
-    restore_all_apps="${8:-1}"
-    for v in "$sync_omk" "$protect_gms" "$protect_pixel" "$spoof_vendor" "$debug" "$restore_unscoped" "$restore_all_apps"; do
+    [ "$#" -eq 4 ] || { echo "usage: $0 set-conf <sync_omk> <spoof_vendor> <debug>" >&2; exit 2; }
+    sync_omk="$2"
+    spoof_vendor="$3"
+    debug="$4"
+    for v in "$sync_omk" "$spoof_vendor" "$debug"; do
       case "$v" in
         0|1) ;;
         *) echo "invalid boolean flag: $v" >&2; exit 2 ;;
@@ -579,11 +570,7 @@ case "$cmd" in
     ensure_state_dir || exit 1
     body="# RKP Scope user configuration
 sync_omk=${sync_omk}
-protect_gms=${protect_gms}
-protect_pixel=${protect_pixel}
 spoof_vendor=${spoof_vendor}
-restore_unscoped=${restore_unscoped}
-restore_all_apps=${restore_all_apps}
 debug=${debug}
 "
     write_file_atomic "$CONF_FILE" "$body" 0644 || exit 1

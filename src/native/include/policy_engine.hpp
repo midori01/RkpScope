@@ -48,8 +48,6 @@ struct RuntimeSnapshot {
     char stock_mfr[PROP_VALUE_MAX] = {0};
     char stock_attest_mfr[PROP_VALUE_MAX] = {0};
     bool spoof_vendor = false;
-    bool restore_unscoped = false;
-    bool restore_all_apps = true;
     bool debug = false;
 };
 
@@ -454,8 +452,6 @@ inline bool load_runtime_snapshot(const char *path, RuntimeSnapshot *out) {
         else if (strcmp(key, "stock_mfr") == 0) copy_str(out->stock_mfr, sizeof(out->stock_mfr), val);
         else if (strcmp(key, "stock_attest_mfr") == 0) copy_str(out->stock_attest_mfr, sizeof(out->stock_attest_mfr), val);
         else if (strcmp(key, "spoof_vendor") == 0) out->spoof_vendor = (strcmp(val, "1") == 0);
-        else if (strcmp(key, "restore_unscoped") == 0) out->restore_unscoped = (strcmp(val, "1") == 0);
-        else if (strcmp(key, "restore_all_apps") == 0) out->restore_all_apps = (strcmp(val, "1") == 0);
         else if (strcmp(key, "debug") == 0) out->debug = (strcmp(val, "1") == 0);
 
         if (!has_nl) toml::discard_line(fp);
@@ -563,22 +559,11 @@ inline bool provider_intercepts_process(const StatePaths &paths,
     return false;
 }
 
-inline bool provider_has_authoritative_scope(const StatePaths &paths,
-                                             const RuntimeSnapshot &snap) {
-    struct stat st{};
-    if (strcmp(snap.provider, "omk") == 0) {
-        return (paths.omk_config && omk_is_replace_mode(paths.omk_config)) ||
-               (paths.omk_injector && stat(paths.omk_injector, &st) == 0);
-    }
-    if (strcmp(snap.provider, "tricky_store") == 0) {
-        return paths.ts_target && stat(paths.ts_target, &st) == 0;
-    }
-    if (strcmp(snap.provider, "teesim") == 0) {
-        return paths.tee_target && stat(paths.tee_target, &st) == 0;
-    }
-    return (paths.omk_injector && stat(paths.omk_injector, &st) == 0) ||
-           (paths.ts_target && stat(paths.ts_target, &st) == 0) ||
-           (paths.tee_target && stat(paths.tee_target, &st) == 0);
+inline bool omk_handles_attestation(const StatePaths &paths,
+                                    const RuntimeSnapshot &snap,
+                                    const char *proc_name) {
+    return strcmp(snap.provider, "omk") == 0 &&
+           omk_routes_process(paths.omk_config, paths.omk_injector, proc_name);
 }
 
 inline PolicyDecision evaluate_process(const char *proc_name,
@@ -614,65 +599,53 @@ inline PolicyDecision evaluate_process(const char *proc_name,
         }
     };
 
+    // Per-app overrides. Under OMK, routed apps keep the RKP attestation value so
+    // ID attestation matches the keybox.
     if (list_file_matches(paths.user_full, proc_name)) {
-        set_restore(InterceptMode::RuntimeAndBuild, true);
+        set_restore(InterceptMode::RuntimeAndBuild,
+                    !omk_handles_attestation(paths, snap, proc_name));
         return out;
     }
     if (list_file_matches(paths.user_stealth, proc_name)) {
-        set_restore(InterceptMode::BuildFieldsOnly, true);
+        set_restore(InterceptMode::BuildFieldsOnly,
+                    !omk_handles_attestation(paths, snap, proc_name));
         return out;
     }
     if (list_file_matches(paths.user_keep, proc_name)) {
         return out;
     }
 
+    // GMS Phenotype restores the display manufacturer; attestation follows OMK routing,
+    // or stays on RKP for other providers.
     RuleTargetGroup grp = match_scope_rules(paths.scope_rules, proc_name);
     if (grp == RuleTargetGroup::GmsPhenotype) {
-        // Restore device manufacturer for GMS Phenotype / Magic Cue while keeping
-        // ro.product.manufacturer_for_attestation aligned with the active RKP keybox.
-        set_restore(InterceptMode::RuntimeAndBuild, false);
+        bool restore_attest = (strcmp(snap.provider, "omk") == 0) &&
+                              !omk_handles_attestation(paths, snap, proc_name);
+        set_restore(InterceptMode::RuntimeAndBuild, restore_attest);
         return out;
     }
+    // Pixel apps align attestation with whichever KeyMint backend serves their UID.
     if (grp == RuleTargetGroup::PixelApp) {
-        // Align manufacturer_for_attestation with whichever KeyMint backend actually serves
-        // this UID: scooped apps hit the RKP provider; out-of-scope apps hit System KeyMint.
         bool handled_by_provider = provider_intercepts_process(paths, snap, proc_name);
         set_restore(InterceptMode::RuntimeAndBuild, !handled_by_provider);
         return out;
     }
 
+    // Detectors, sandboxed renderers, GMS sub-processes and scoped Play Store pass through.
     if (list_file_matches(paths.detectors, proc_name)) {
         return out;
     }
-
-    const bool is_sandboxed = (strstr(proc_name, ":sandboxed_process") != nullptr);
-
-    // Optional Keystore-synced inverse restore: when enabled with an authoritative
-    // provider scope, in-scope processes keep RKP while unscoped ones restore stock OEM.
-    if (snap.restore_unscoped &&
-        !is_sandboxed &&
-        provider_has_authoritative_scope(paths, snap)) {
-        if (!provider_intercepts_process(paths, snap, proc_name)) {
-            set_restore(InterceptMode::RuntimeAndBuild, true);
-        }
+    if (strstr(proc_name, ":sandboxed_process") != nullptr ||
+        strncmp(proc_name, "com.google.android.gms:", 23) == 0 ||
+        (match_pkg_or_subproc(proc_name, "com.android.vending") &&
+         provider_intercepts_process(paths, snap, proc_name))) {
         return out;
     }
 
-    // Default restoration: restore stock OEM for all remaining non-protected processes
-    // (user apps and system apps alike), while protecting detectors, Pixel/GMS rules,
-    // GMS internal sub-processes, and in-scope Play Store (com.android.vending).
-    if (snap.restore_all_apps && !is_sandboxed) {
-        if (strncmp(proc_name, "com.google.android.gms:", 23) == 0) {
-            return out;
-        }
-        if (match_pkg_or_subproc(proc_name, "com.android.vending") &&
-            provider_intercepts_process(paths, snap, proc_name)) {
-            return out;
-        }
-        set_restore(InterceptMode::RuntimeAndBuild, true);
-        return out;
-    }
-
+    // Ordinary apps restore Java Build fields without hooks; OMK-routed apps keep
+    // the RKP attestation value.
+    set_restore(InterceptMode::BuildFieldsOnly,
+                !omk_handles_attestation(paths, snap, proc_name));
     return out;
 }
 

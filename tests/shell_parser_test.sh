@@ -179,8 +179,6 @@ rkp_mfr=Xiaomi
 stock_mfr=Google
 stock_attest_mfr=Google
 spoof_vendor=0
-restore_unscoped=0
-restore_all_apps=1
 debug=0
 EOF
 cat > "$TMP/state/scope.rules" <<'EOF'
@@ -246,34 +244,38 @@ if ctrl set-app "pkg;id" full 2>/dev/null; then
 fi
 
 default_snap="$(ctrl snapshot)"
-printf '%s\n' "$default_snap" | grep -qxF "restore_unscoped=0" || { echo "FAIL: default restore_unscoped should be 0" >&2; exit 1; }
-printf '%s\n' "$default_snap" | grep -qxF "restore_all_apps=1" || { echo "FAIL: default restore_all_apps should be 1" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "sync_omk=1" || { echo "FAIL: default sync_omk should be 1" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "spoof_vendor=0" || { echo "FAIL: default spoof_vendor should be 0" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "debug=0" || { echo "FAIL: default debug should be 0" >&2; exit 1; }
 printf '%s\n' "$default_snap" | grep -qxF "===KEEP===" || { echo "FAIL: snapshot missing KEEP section" >&2; exit 1; }
 printf '%s\n' "$default_snap" | grep -qxF "com.example.keepme" || { echo "FAIL: snapshot missing user_keep" >&2; exit 1; }
 printf '%s\n' "$default_snap" | grep -qxF "===DETECTORS===" || { echo "FAIL: snapshot missing DETECTORS section" >&2; exit 1; }
 printf '%s\n' "$default_snap" | grep -qxF "com.eltavine.duckdetector" || { echo "FAIL: snapshot missing detector duck" >&2; exit 1; }
 printf '%s\n' "$default_snap" | grep -qxF "com.zhenxi.hunter" || { echo "FAIL: snapshot missing detector hunter" >&2; exit 1; }
 
-ctrl set-conf 1 1 0 0 1 1 0
-grep -qxF "protect_pixel=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf protect_pixel" >&2; exit 1; }
-grep -qxF "restore_unscoped=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf restore_unscoped" >&2; exit 1; }
-grep -qxF "restore_all_apps=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf restore_all_apps" >&2; exit 1; }
+ctrl set-conf 0 1 1
+grep -qxF "sync_omk=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf sync_omk" >&2; exit 1; }
+grep -qxF "spoof_vendor=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf spoof_vendor" >&2; exit 1; }
 grep -qxF "debug=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf debug" >&2; exit 1; }
-if ctrl set-conf 1 2 0 0 1 0 1 2>/dev/null; then
+[ "$(grep -c '=' "$TMP/state/user.conf")" -eq 3 ] || { echo "FAIL: user.conf should have exactly 3 keys" >&2; exit 1; }
+if ctrl set-conf 2 0 1 2>/dev/null; then
   echo "FAIL: invalid conf bool accepted" >&2
   exit 1
 fi
-if ctrl set-conf 1 1 0 0 1 0 9 2>/dev/null; then
-  echo "FAIL: invalid restore_all_apps bool accepted" >&2
+if ctrl set-conf 1 0 9 2>/dev/null; then
+  echo "FAIL: invalid debug bool accepted" >&2
+  exit 1
+fi
+if ctrl set-conf 1 0 2>/dev/null || ctrl set-conf 1 0 1 0 2>/dev/null; then
+  echo "FAIL: wrong set-conf arg count accepted" >&2
   exit 1
 fi
 
 ctrl reset-conf
 [ ! -f "$TMP/state/user.conf" ] || { echo "FAIL: reset-conf should remove user.conf" >&2; exit 1; }
 reset_snap="$(ctrl snapshot)"
-printf '%s\n' "$reset_snap" | grep -qxF "protect_pixel=1" || { echo "FAIL: reset-conf protect_pixel" >&2; exit 1; }
-printf '%s\n' "$reset_snap" | grep -qxF "restore_unscoped=0" || { echo "FAIL: reset-conf restore_unscoped" >&2; exit 1; }
-printf '%s\n' "$reset_snap" | grep -qxF "restore_all_apps=1" || { echo "FAIL: reset-conf restore_all_apps" >&2; exit 1; }
+printf '%s\n' "$reset_snap" | grep -qxF "sync_omk=1" || { echo "FAIL: reset-conf sync_omk" >&2; exit 1; }
+printf '%s\n' "$reset_snap" | grep -qxF "spoof_vendor=0" || { echo "FAIL: reset-conf spoof_vendor" >&2; exit 1; }
 printf '%s\n' "$reset_snap" | grep -qxF "debug=0" || { echo "FAIL: reset-conf debug" >&2; exit 1; }
 
 ctrl set-app com.example.tmp1 full

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- Removed the `protect_gms`, `protect_pixel`, `restore_all_apps`, and `restore_unscoped` settings. Settings now shows only OMK sync and vendor override, and the Companion debug log switch sits in the Logs card and applies immediately. Removed keys in `user.conf` are ignored; `sync_omk`, `spoof_vendor`, `debug`, and per-app `user_*.list` files are kept.
+- Built-in default policy restores stock OEM for ordinary apps using Java `Build` fields without PLT hooks, while keeping detectors, Play Integrity workers, GMS internal sub-processes, and in-scope Play Store untouched on the keybox OEM.
+- `Build.MANUFACTURER_FOR_ATTESTATION` follows OMK routing (`config.toml` / `injector.toml`) for ordinary apps, `user_stealth` / `user_full` overrides, and GMS Phenotype (`com.google.android.gms`, `:persistent`) when using OMK, keeping the keybox OEM when routed and restoring stock otherwise (non-OMK providers keep RKP attestation for GMS Phenotype and restore stock for ordinary apps).
+- Renamed WebUI per-app choices to **Auto (recommended)**, **Force stock OEM**, and **Keep keybox OEM**, moved **Stock OEM + SystemProperties hooks** (`user_full.list`) into an **Advanced** section (and removed it from the batch bar), and cleared the stale fallback version badge.
+- Hot Apply now exits non-zero and marks status/description as failed when OMK `config.toml` sync fails, and explains key retirement / re-enrollment and reboot guidance on keybox OEM switches.
+
 ## 1.4.1
 
 - Stop restarting OMK keymint on Hot Apply. OMK reloads `config.toml` and `keybox.xml` on its own, and the restart dropped Keystore's unlocked state, so user-auth-bound key creation failed until the next reboot.

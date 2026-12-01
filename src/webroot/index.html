@@ -16,7 +16,7 @@
       <div class="brand-wrap">
         <div class="brand-title-row">
           <h1>RKP Scope</h1>
-          <span id="version-badge" class="pill pill-tonal">v1.3.0</span>
+          <span id="version-badge" class="pill pill-tonal"></span>
         </div>
         <div id="header-status-line" class="subtitle">Loading runtime state...</div>
       </div>
@@ -44,14 +44,6 @@
           </div>
           <div id="hero-meta" class="hero-meta"></div>
           <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
-        </div>
-
-        <div id="root-mgr-banner" class="info-banner hidden">
-          <div class="info-banner-text">
-            <strong id="root-banner-title"></strong>
-            <p id="root-banner-desc"></p>
-          </div>
-          <button id="root-banner-action" class="btn-filled-sm" type="button"></button>
         </div>
 
         <div class="search-row">
@@ -135,10 +127,11 @@
           <div id="cfg-list" class="switch-list"></div>
           <div id="conf-dirty-bar" class="dirty-banner hidden"></div>
           <div class="action-row">
-            <button id="btn-save-conf" class="btn-filled" type="button"></button>
+            <button id="btn-save-conf" class="btn-filled hidden" type="button"></button>
             <button id="btn-reset-conf" class="btn-outlined" type="button"></button>
             <button id="btn-reset-lists" class="btn-outlined danger-text hidden" type="button"></button>
           </div>
+          <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
         </div>
 
         <div class="card">
@@ -149,6 +142,15 @@
               <button id="btn-refresh-log" class="chip-btn" type="button"></button>
               <button id="btn-clear-log" class="chip-btn danger-text" type="button"></button>
             </div>
+          </div>
+          <div class="switch-list">
+            <label class="switch-row">
+              <div class="switch-label">
+                <strong id="log-debug-title"></strong>
+                <span id="log-debug-desc"></span>
+              </div>
+              <input id="log-debug-toggle" type="checkbox">
+            </label>
           </div>
           <p id="log-status-hint" class="card-desc"></p>
           <pre id="status-log-box" class="log-pre"></pre>
@@ -183,10 +185,9 @@
     </nav>
 
     <div id="batch-action-bar" class="batch-action-bar hidden" role="toolbar">
-      <button id="btn-batch-full" class="btn-filled-sm" type="button"></button>
+      <button id="btn-batch-default" class="btn-filled-sm" type="button"></button>
       <button id="btn-batch-stealth" class="btn-tonal-sm" type="button"></button>
-      <button id="btn-batch-keep" class="btn-tonal-sm" type="button"></button>
-      <button id="btn-batch-default" class="btn-outlined-sm" type="button"></button>
+      <button id="btn-batch-keep" class="btn-outlined-sm" type="button"></button>
     </div>
   </div>
 
