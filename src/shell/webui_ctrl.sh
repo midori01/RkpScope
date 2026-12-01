@@ -8,6 +8,9 @@ STATE_FILE="$STATE_DIR/runtime.state"
 RULES_FILE="$STATE_DIR/scope.rules"
 FULL_LIST="$STATE_DIR/user_full.list"
 STEALTH_LIST="$STATE_DIR/user_stealth.list"
+KEEP_LIST="$STATE_DIR/user_keep.list"
+DETECTORS_FILE="$STATE_DIR/detectors.list"
+MOD_DETECTORS="$MODDIR/detectors.list"
 COMPANION_LOG="$STATE_DIR/companion.log"
 STATUS_LOG="$MODDIR/status.log"
 MODPROP="$MODDIR/module.prop"
@@ -330,7 +333,8 @@ read_conf_summary() {
   protect_gms=1
   protect_pixel=1
   spoof_vendor=0
-  restore_unscoped=1
+  restore_unscoped=0
+  restore_all_apps=1
   debug=0
   if [ -r "$CONF_FILE" ]; then
     while IFS= read -r raw || [ -n "$raw" ]; do
@@ -341,12 +345,63 @@ read_conf_summary() {
         protect_pixel=0|protect_pixel=1) protect_pixel="${raw#*=}" ;;
         spoof_vendor=0|spoof_vendor=1) spoof_vendor="${raw#*=}" ;;
         restore_unscoped=0|restore_unscoped=1) restore_unscoped="${raw#*=}" ;;
+        restore_all_apps=0|restore_all_apps=1) restore_all_apps="${raw#*=}" ;;
         debug=0|debug=1) debug="${raw#*=}" ;;
       esac
     done < "$CONF_FILE"
   fi
-  printf 'sync_omk=%s\nprotect_gms=%s\nprotect_pixel=%s\nspoof_vendor=%s\nrestore_unscoped=%s\ndebug=%s\n' \
-    "$sync_omk" "$protect_gms" "$protect_pixel" "$spoof_vendor" "$restore_unscoped" "$debug"
+  printf 'sync_omk=%s\nprotect_gms=%s\nprotect_pixel=%s\nspoof_vendor=%s\nrestore_unscoped=%s\nrestore_all_apps=%s\ndebug=%s\n' \
+    "$sync_omk" "$protect_gms" "$protect_pixel" "$spoof_vendor" "$restore_unscoped" "$restore_all_apps" "$debug"
+}
+
+is_system_critical_restart() {
+  case "$1" in
+    android|com.android.systemui|com.android.phone|com.google.android.gms|com.google.android.gms.*)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+is_restart_protected() {
+  is_system_critical_restart "$1" && return 0
+  case "$1" in
+    com.midori.supermanager|me.weishu.kernelsu|com.rifsxd.ksunext|me.bmax.apatch|\
+    com.topjohnwu.magisk|io.github.vvb2060.magisk|io.github.huskydg.magisk|\
+    com.dergoogler.mmrl|com.dergoogler.mmrl.wx|io.github.a13e300.webui)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+read_validated_pkgs_file() {
+  mode="$1"
+  out_file="$2"
+  shift 2
+  {
+    if [ "$#" -gt 0 ]; then
+      printf '%s\n' "$@"
+    else
+      cat
+    fi
+  } | run_awk -v mode="$mode" '
+    {
+      p = $0
+      gsub(/\r/, "", p)
+      sub(/^[ \t]+/, "", p)
+      sub(/[ \t]+$/, "", p)
+      if (p == "") next
+      if (length(p) > 192 || index(p, ".") == 0 ||
+          substr(p, 1, 1) == "." || substr(p, length(p), 1) == "." ||
+          index(p, "..") > 0 || p !~ /^[A-Za-z0-9._-]+$/) {
+        printf "invalid package: %s\n", p > "/dev/stderr"
+        exit 2
+      }
+      if (mode != "default" && p == "com.google.android.gms.unstable") next
+      if (!seen[p]++) print p
+    }
+  ' > "$out_file"
 }
 
 cmd="${1:-}"
@@ -377,6 +432,14 @@ case "$cmd" in
     clean_list_file "$FULL_LIST"
     printf '===STEALTH===\n'
     clean_list_file "$STEALTH_LIST"
+    printf '===KEEP===\n'
+    clean_list_file "$KEEP_LIST"
+    printf '===DETECTORS===\n'
+    if [ -r "$MOD_DETECTORS" ]; then
+      clean_list_file "$MOD_DETECTORS"
+    elif [ -r "$DETECTORS_FILE" ]; then
+      clean_list_file "$DETECTORS_FILE"
+    fi
     ;;
 
   list-pkgs)
@@ -422,18 +485,30 @@ case "$cmd" in
     pkg="${2:-}"
     mode="${3:-}"
     is_valid_pkg "$pkg" || { echo "invalid package: $pkg" >&2; exit 2; }
+    if [ "$mode" != "default" ] && [ "$pkg" = "com.google.android.gms.unstable" ]; then
+      echo "refusing to override locked worker: $pkg" >&2
+      exit 3
+    fi
     case "$mode" in
       default)
         rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove"
         rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove"
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove"
         ;;
       full)
         rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove"
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove"
         rewrite_list_without_pkg "$FULL_LIST" "$pkg" "add"
         ;;
       stealth)
         rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove"
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove"
         rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "add"
+        ;;
+      keep)
+        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove"
+        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove"
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "add"
         ;;
       *)
         echo "invalid mode: $mode" >&2
@@ -445,7 +520,7 @@ case "$cmd" in
   set-apps)
     mode="${2:-}"
     case "$mode" in
-      default|full|stealth) ;;
+      default|full|stealth|keep) ;;
       *) echo "invalid mode: $mode" >&2; exit 2 ;;
     esac
     ensure_state_dir || exit 1
@@ -455,26 +530,10 @@ case "$cmd" in
 
     if [ "$#" -ge 3 ]; then
       shift 2
-      printf '%s\n' "$@"
+      read_validated_pkgs_file "$mode" "$batch_tmp" "$@"
     else
-      cat
-    fi | run_awk -v mode="$mode" '
-      {
-        p = $0
-        gsub(/\r/, "", p)
-        sub(/^[ \t]+/, "", p)
-        sub(/[ \t]+$/, "", p)
-        if (p == "") next
-        if (length(p) > 192 || index(p, ".") == 0 ||
-            substr(p, 1, 1) == "." || substr(p, length(p), 1) == "." ||
-            index(p, "..") > 0 || p !~ /^[A-Za-z0-9._-]+$/) {
-          printf "invalid package: %s\n", p > "/dev/stderr"
-          exit 2
-        }
-        if (mode != "default" && p == "com.google.android.gms.unstable") next
-        if (!seen[p]++) print p
-      }
-    ' > "$batch_tmp"
+      read_validated_pkgs_file "$mode" "$batch_tmp"
+    fi
     rc=$?
     [ "$rc" -eq 0 ] || exit "$rc"
 
@@ -483,14 +542,22 @@ case "$cmd" in
         default)
           rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
           rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$KEEP_LIST" "remove" "$batch_tmp" || exit 1
           ;;
         full)
           rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$KEEP_LIST" "remove" "$batch_tmp" || exit 1
           rewrite_list_batch "$FULL_LIST" "add" "$batch_tmp" || exit 1
           ;;
         stealth)
           rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$KEEP_LIST" "remove" "$batch_tmp" || exit 1
           rewrite_list_batch "$STEALTH_LIST" "add" "$batch_tmp" || exit 1
+          ;;
+        keep)
+          rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
+          rewrite_list_batch "$KEEP_LIST" "add" "$batch_tmp" || exit 1
           ;;
       esac
     fi
@@ -504,8 +571,9 @@ case "$cmd" in
     protect_pixel="${4:-}"
     spoof_vendor="${5:-}"
     debug="${6:-}"
-    restore_unscoped="${7:-1}"
-    for v in "$sync_omk" "$protect_gms" "$protect_pixel" "$spoof_vendor" "$debug" "$restore_unscoped"; do
+    restore_unscoped="${7:-0}"
+    restore_all_apps="${8:-1}"
+    for v in "$sync_omk" "$protect_gms" "$protect_pixel" "$spoof_vendor" "$debug" "$restore_unscoped" "$restore_all_apps"; do
       case "$v" in
         0|1) ;;
         *) echo "invalid boolean flag: $v" >&2; exit 2 ;;
@@ -518,6 +586,7 @@ protect_gms=${protect_gms}
 protect_pixel=${protect_pixel}
 spoof_vendor=${spoof_vendor}
 restore_unscoped=${restore_unscoped}
+restore_all_apps=${restore_all_apps}
 debug=${debug}
 "
     write_file_atomic "$CONF_FILE" "$body" 0644 || exit 1
@@ -528,6 +597,21 @@ debug=${debug}
         sh "$MODDIR/post-fs-data.sh" --hot-apply
       fi
     fi
+    ;;
+
+  reset-conf)
+    rm -f "$CONF_FILE"
+    if [ -x "$MODDIR/post-fs-data.sh" ]; then
+      if [ -n "$BUSYBOX_BIN" ]; then
+        "$BUSYBOX_BIN" sh "$MODDIR/post-fs-data.sh" --hot-apply
+      else
+        sh "$MODDIR/post-fs-data.sh" --hot-apply
+      fi
+    fi
+    ;;
+
+  reset-lists)
+    rm -f "$FULL_LIST" "$STEALTH_LIST" "$KEEP_LIST"
     ;;
 
   hot-apply)
@@ -549,12 +633,10 @@ debug=${debug}
   restart-app)
     pkg="${2:-}"
     is_valid_pkg "$pkg" || { echo "invalid package: $pkg" >&2; exit 2; }
-    case "$pkg" in
-      android|com.android.systemui|com.android.phone|com.google.android.gms|com.google.android.gms.*)
-        echo "refusing to force-stop protected system package: $pkg" >&2
-        exit 3
-        ;;
-    esac
+    if is_system_critical_restart "$pkg"; then
+      echo "refusing to force-stop protected package: $pkg" >&2
+      exit 3
+    fi
     if command -v am >/dev/null 2>&1; then
       am force-stop "$pkg"
     elif [ -x /system/bin/am ]; then
@@ -563,6 +645,47 @@ debug=${debug}
       echo "am command unavailable" >&2
       exit 1
     fi
+    ;;
+
+  restart-apps)
+    if command -v am >/dev/null 2>&1; then
+      am_bin="am"
+    elif [ -x /system/bin/am ]; then
+      am_bin="/system/bin/am"
+    else
+      echo "am command unavailable" >&2
+      exit 1
+    fi
+    ensure_state_dir || exit 1
+    batch_tmp="$STATE_DIR/.batch.tmp.$$"
+    cleanup_restart() { rm -f "$batch_tmp"; }
+    trap cleanup_restart EXIT HUP INT TERM
+
+    if [ "$#" -ge 2 ]; then
+      shift 1
+      read_validated_pkgs_file "default" "$batch_tmp" "$@"
+    else
+      read_validated_pkgs_file "default" "$batch_tmp"
+    fi
+    rc=$?
+    [ "$rc" -eq 0 ] || exit "$rc"
+
+    stopped=0
+    skipped=0
+    while IFS= read -r pkg || [ -n "$pkg" ]; do
+      [ -n "$pkg" ] || continue
+      if is_restart_protected "$pkg"; then
+        skipped=$((skipped + 1))
+        continue
+      fi
+      if "$am_bin" force-stop "$pkg" >/dev/null 2>&1; then
+        stopped=$((stopped + 1))
+      fi
+    done < "$batch_tmp"
+
+    rm -f "$batch_tmp"
+    trap - EXIT HUP INT TERM
+    printf 'stopped=%d skipped=%d\n' "$stopped" "$skipped"
     ;;
 
   read-log)
@@ -576,7 +699,7 @@ debug=${debug}
     ;;
 
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|hot-apply|scan-apps|restart-app|read-log|clear-log}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|read-log|clear-log}" >&2
     exit 2
     ;;
 esac

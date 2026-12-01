@@ -16,7 +16,7 @@
       <div class="brand-wrap">
         <div class="brand-title-row">
           <h1>RKP Scope</h1>
-          <span id="version-badge" class="pill pill-tonal">v1.2.0</span>
+          <span id="version-badge" class="pill pill-tonal">v1.3.0</span>
         </div>
         <div id="header-status-line" class="subtitle">Loading runtime state...</div>
       </div>
@@ -64,12 +64,16 @@
           </div>
         </div>
 
-        <div id="filter-chips" class="chips-scroll" role="tablist">
-          <button class="filter-chip active" data-filter="all" type="button"></button>
-          <button class="filter-chip" data-filter="custom" type="button"></button>
-          <button class="filter-chip" data-filter="user" type="button"></button>
-          <button class="filter-chip" data-filter="pixel" type="button"></button>
-          <button class="filter-chip" data-filter="system" type="button"></button>
+        <div class="chips-wrap">
+          <div id="filter-chips" class="chips-scroll" role="tablist">
+            <button class="filter-chip active" data-filter="all" type="button"></button>
+            <button class="filter-chip" data-filter="detector" type="button"></button>
+            <button class="filter-chip" data-filter="scope" type="button"></button>
+            <button class="filter-chip" data-filter="custom" type="button"></button>
+            <button class="filter-chip" data-filter="user" type="button"></button>
+            <button class="filter-chip" data-filter="pixel" type="button"></button>
+            <button class="filter-chip" data-filter="system" type="button"></button>
+          </div>
         </div>
 
         <div class="apps-toolbar-row">
@@ -82,6 +86,16 @@
             <button id="btn-select-all" class="chip-btn" type="button"></button>
             <button id="btn-invert-sel" class="chip-btn" type="button"></button>
             <button id="btn-clear-sel" class="chip-btn" type="button"></button>
+          </div>
+        </div>
+        <div id="batch-restart-banner" class="info-banner hidden">
+          <div class="info-banner-text">
+            <strong id="batch-restart-title"></strong>
+            <p id="batch-restart-desc"></p>
+          </div>
+          <div class="banner-actions">
+            <button id="btn-batch-restart" class="btn-filled-sm" type="button"></button>
+            <button id="btn-batch-restart-dismiss" class="icon-clear" type="button" aria-label="Dismiss">&times;</button>
           </div>
         </div>
         <div id="apps-list" class="apps-list"></div>
@@ -117,8 +131,11 @@
           <h2 id="cfg-title"></h2>
           <p id="cfg-desc" class="card-desc"></p>
           <div id="cfg-list" class="switch-list"></div>
+          <div id="conf-dirty-bar" class="dirty-banner hidden"></div>
           <div class="action-row">
             <button id="btn-save-conf" class="btn-filled" type="button"></button>
+            <button id="btn-reset-conf" class="btn-outlined" type="button"></button>
+            <button id="btn-reset-lists" class="btn-outlined danger-text hidden" type="button"></button>
           </div>
         </div>
 
@@ -126,6 +143,7 @@
           <div class="card-head-row">
             <h2 id="log-title"></h2>
             <div class="mini-actions">
+              <button id="btn-copy-log" class="chip-btn" type="button"></button>
               <button id="btn-refresh-log" class="chip-btn" type="button"></button>
               <button id="btn-clear-log" class="chip-btn danger-text" type="button"></button>
             </div>
@@ -165,6 +183,7 @@
     <div id="batch-action-bar" class="batch-action-bar hidden" role="toolbar">
       <button id="btn-batch-full" class="btn-filled-sm" type="button"></button>
       <button id="btn-batch-stealth" class="btn-tonal-sm" type="button"></button>
+      <button id="btn-batch-keep" class="btn-tonal-sm" type="button"></button>
       <button id="btn-batch-default" class="btn-outlined-sm" type="button"></button>
     </div>
   </div>

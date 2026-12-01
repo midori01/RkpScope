@@ -165,6 +165,7 @@ cp src/shell/action.sh "$STAGE_DIR/action.sh"
 cp src/shell/customize.sh "$STAGE_DIR/customize.sh"
 cp src/shell/uninstall.sh "$STAGE_DIR/uninstall.sh"
 cp src/shell/webui_ctrl.sh "$STAGE_DIR/webui_ctrl.sh"
+cp src/config/detectors.list "$STAGE_DIR/detectors.list"
 
 chmod 0755 \
     "$STAGE_DIR/webroot" \
@@ -178,6 +179,7 @@ chmod 0644 \
     "$STAGE_DIR/module.prop" \
     "$STAGE_DIR/asn1_rkp.sh" \
     "$STAGE_DIR/customize.sh" \
+    "$STAGE_DIR/detectors.list" \
     "$STAGE_DIR/webroot/index.html" \
     "$STAGE_DIR/webroot/styles.css" \
     "$STAGE_DIR/webroot/app.js" \

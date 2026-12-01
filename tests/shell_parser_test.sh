@@ -168,6 +168,7 @@ fi
 mkdir -p "$TMP/mod" "$TMP/state" "$TMP/omk"
 cp "$ROOT/src/shell/asn1_rkp.sh" "$TMP/mod/"
 cp "$ROOT/src/shell/webui_ctrl.sh" "$TMP/mod/"
+cp "$ROOT/src/config/detectors.list" "$TMP/mod/"
 cp "$ROOT/module.prop.in" "$TMP/mod/module.prop"
 printf 'Active: mfr=Xiaomi\n' > "$TMP/mod/status.log"
 cat > "$TMP/state/runtime.state" <<'EOF'
@@ -178,6 +179,8 @@ rkp_mfr=Xiaomi
 stock_mfr=Google
 stock_attest_mfr=Google
 spoof_vendor=0
+restore_unscoped=0
+restore_all_apps=1
 debug=0
 EOF
 cat > "$TMP/state/scope.rules" <<'EOF'
@@ -217,13 +220,22 @@ ctrl set-app com.midori.supermanager stealth
 ! grep -qxF "com.midori.supermanager" "$TMP/state/user_full.list" 2>/dev/null || { echo "FAIL: stale full entry" >&2; exit 1; }
 grep -qxF "com.midori.supermanager" "$TMP/state/user_stealth.list" || { echo "FAIL: set-app stealth" >&2; exit 1; }
 
+ctrl set-app com.midori.supermanager keep
+! grep -qxF "com.midori.supermanager" "$TMP/state/user_stealth.list" 2>/dev/null || { echo "FAIL: stale stealth entry" >&2; exit 1; }
+grep -qxF "com.midori.supermanager" "$TMP/state/user_keep.list" || { echo "FAIL: set-app keep" >&2; exit 1; }
+
 ctrl set-app com.midori.supermanager default
-[ ! -f "$TMP/state/user_stealth.list" ] || ! grep -qxF "com.midori.supermanager" "$TMP/state/user_stealth.list" || { echo "FAIL: remove stealth" >&2; exit 1; }
+[ ! -f "$TMP/state/user_keep.list" ] || ! grep -qxF "com.midori.supermanager" "$TMP/state/user_keep.list" || { echo "FAIL: remove keep" >&2; exit 1; }
 
 ctrl set-app com.example.one full
 ctrl set-app com.example.one full
 [ "$(grep -cxF 'com.example.one' "$TMP/state/user_full.list")" -eq 1 ] || { echo "FAIL: duplicate set-app" >&2; exit 1; }
+ctrl set-app com.example.keepme keep
 
+if ctrl set-app "com.google.android.gms.unstable" keep 2>/dev/null; then
+  echo "FAIL: locked worker accepted for keep" >&2
+  exit 1
+fi
 if ctrl set-app "../bad/pkg" full 2>/dev/null; then
   echo "FAIL: invalid pkg accepted" >&2
   exit 1
@@ -234,16 +246,42 @@ if ctrl set-app "pkg;id" full 2>/dev/null; then
 fi
 
 default_snap="$(ctrl snapshot)"
-printf '%s\n' "$default_snap" | grep -qxF "restore_unscoped=1" || { echo "FAIL: default restore_unscoped should be 1" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "restore_unscoped=0" || { echo "FAIL: default restore_unscoped should be 0" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "restore_all_apps=1" || { echo "FAIL: default restore_all_apps should be 1" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "===KEEP===" || { echo "FAIL: snapshot missing KEEP section" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "com.example.keepme" || { echo "FAIL: snapshot missing user_keep" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "===DETECTORS===" || { echo "FAIL: snapshot missing DETECTORS section" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "com.eltavine.duckdetector" || { echo "FAIL: snapshot missing detector duck" >&2; exit 1; }
+printf '%s\n' "$default_snap" | grep -qxF "com.zhenxi.hunter" || { echo "FAIL: snapshot missing detector hunter" >&2; exit 1; }
 
-ctrl set-conf 1 1 0 0 1 1
+ctrl set-conf 1 1 0 0 1 1 0
 grep -qxF "protect_pixel=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf protect_pixel" >&2; exit 1; }
 grep -qxF "restore_unscoped=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf restore_unscoped" >&2; exit 1; }
+grep -qxF "restore_all_apps=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf restore_all_apps" >&2; exit 1; }
 grep -qxF "debug=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf debug" >&2; exit 1; }
-if ctrl set-conf 1 2 0 0 1 0 2>/dev/null; then
+if ctrl set-conf 1 2 0 0 1 0 1 2>/dev/null; then
   echo "FAIL: invalid conf bool accepted" >&2
   exit 1
 fi
+if ctrl set-conf 1 1 0 0 1 0 9 2>/dev/null; then
+  echo "FAIL: invalid restore_all_apps bool accepted" >&2
+  exit 1
+fi
+
+ctrl reset-conf
+[ ! -f "$TMP/state/user.conf" ] || { echo "FAIL: reset-conf should remove user.conf" >&2; exit 1; }
+reset_snap="$(ctrl snapshot)"
+printf '%s\n' "$reset_snap" | grep -qxF "protect_pixel=1" || { echo "FAIL: reset-conf protect_pixel" >&2; exit 1; }
+printf '%s\n' "$reset_snap" | grep -qxF "restore_unscoped=0" || { echo "FAIL: reset-conf restore_unscoped" >&2; exit 1; }
+printf '%s\n' "$reset_snap" | grep -qxF "restore_all_apps=1" || { echo "FAIL: reset-conf restore_all_apps" >&2; exit 1; }
+printf '%s\n' "$reset_snap" | grep -qxF "debug=0" || { echo "FAIL: reset-conf debug" >&2; exit 1; }
+
+ctrl set-app com.example.tmp1 full
+ctrl set-app com.example.tmp2 stealth
+ctrl set-app com.example.tmp3 keep
+ctrl reset-lists
+[ ! -f "$TMP/state/user_full.list" ] && [ ! -f "$TMP/state/user_stealth.list" ] && [ ! -f "$TMP/state/user_keep.list" ] || { echo "FAIL: reset-lists did not clear lists" >&2; exit 1; }
+ctrl set-app com.example.one full
 
 snap="$(ctrl snapshot)"
 printf '%s\n' "$snap" | grep -qxF "scope=com.google.android.apps.pixel.subzero" || { echo "FAIL: snapshot missing scoop" >&2; exit 1; }
@@ -294,7 +332,7 @@ pkgs_legacy="$(PATH="$TMP/bin:$PATH" ctrl list-pkgs)"
 printf '%s\n' "$pkgs_legacy" | grep -qxF "$(printf 'com.example.legacy\t0\t')" || { echo "FAIL: list-pkgs fallback" >&2; exit 1; }
 
 # 9. WebUI batch set-apps (stdin batch, positional batch, locked worker guard, invalid rejection)
-rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list"
+rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/state/user_keep.list"
 printf 'com.example.a\r\ncom.example.b\ncom.example.a\ncom.google.android.gms.unstable\n' | ctrl set-apps full
 [ "$(wc -l < "$TMP/state/user_full.list")" -eq 2 ] || { echo "FAIL: set-apps full line count" >&2; exit 1; }
 grep -qxF "com.example.a" "$TMP/state/user_full.list" || { echo "FAIL: set-apps full missing a" >&2; exit 1; }
@@ -307,14 +345,40 @@ grep -qxF "com.example.a" "$TMP/state/user_full.list" || { echo "FAIL: set-apps 
 grep -qxF "com.example.b" "$TMP/state/user_stealth.list" || { echo "FAIL: set-apps stealth missing b" >&2; exit 1; }
 grep -qxF "com.example.c" "$TMP/state/user_stealth.list" || { echo "FAIL: set-apps stealth missing c" >&2; exit 1; }
 
-ctrl set-apps default com.example.b com.example.c
+ctrl set-apps keep com.example.a com.example.b com.example.d
+! grep -qxF "com.example.a" "$TMP/state/user_full.list" 2>/dev/null || { echo "FAIL: set-apps keep stale full entry" >&2; exit 1; }
+! grep -qxF "com.example.b" "$TMP/state/user_stealth.list" 2>/dev/null || { echo "FAIL: set-apps keep stale stealth entry" >&2; exit 1; }
+grep -qxF "com.example.a" "$TMP/state/user_keep.list" || { echo "FAIL: set-apps keep missing a" >&2; exit 1; }
+grep -qxF "com.example.b" "$TMP/state/user_keep.list" || { echo "FAIL: set-apps keep missing b" >&2; exit 1; }
+grep -qxF "com.example.d" "$TMP/state/user_keep.list" || { echo "FAIL: set-apps keep missing d" >&2; exit 1; }
+
+ctrl set-apps default com.example.a com.example.b com.example.c com.example.d
+[ ! -f "$TMP/state/user_full.list" ] || { echo "FAIL: empty user_full.list should be removed" >&2; exit 1; }
 [ ! -f "$TMP/state/user_stealth.list" ] || { echo "FAIL: empty user_stealth.list should be removed" >&2; exit 1; }
+[ ! -f "$TMP/state/user_keep.list" ] || { echo "FAIL: empty user_keep.list should be removed" >&2; exit 1; }
 
 if printf 'com.example.ok\n../bad/pkg\n' | ctrl set-apps full 2>/dev/null; then
   echo "FAIL: set-apps accepted invalid pkg" >&2
   exit 1
 fi
-! grep -qxF "com.example.ok" "$TMP/state/user_full.list" || { echo "FAIL: set-apps mutated list on validation error" >&2; exit 1; }
+! grep -qxF "com.example.ok" "$TMP/state/user_full.list" 2>/dev/null || { echo "FAIL: set-apps mutated list on validation error" >&2; exit 1; }
+
+# 10. WebUI restart-apps skips protected system/root-manager/WebUI hosts
+{
+  printf '#!%s\n' "$SH_BIN"
+  cat <<EOF
+if [ "\$1" = "force-stop" ] && [ -n "\$2" ]; then
+  printf '%s\n' "\$2" >> "$TMP/am_stopped.log"
+fi
+EOF
+} > "$TMP/bin/am"
+chmod +x "$TMP/bin/am"
+
+restart_out="$(printf 'com.example.a\ncom.midori.supermanager\ncom.google.android.gms\ncom.dergoogler.mmrl\ncom.example.b\n' | PATH="$TMP/bin:$PATH" ctrl restart-apps)"
+[ "$restart_out" = "stopped=2 skipped=3" ] || { echo "FAIL: unexpected restart-apps output '$restart_out'" >&2; exit 1; }
+grep -qxF "com.example.a" "$TMP/am_stopped.log" || { echo "FAIL: restart-apps missed a" >&2; exit 1; }
+grep -qxF "com.example.b" "$TMP/am_stopped.log" || { echo "FAIL: restart-apps missed b" >&2; exit 1; }
+! grep -qE 'com\.midori\.supermanager|com\.google\.android\.gms|com\.dergoogler\.mmrl' "$TMP/am_stopped.log" || { echo "FAIL: restart-apps stopped protected pkg" >&2; exit 1; }
 
 if [ -n "$(find "$TMP/state" -maxdepth 1 -name '.batch.tmp.*')" ]; then
   echo "FAIL: leftover .batch.tmp file" >&2

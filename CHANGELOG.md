@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Changed default policy to `restore_all_apps=1` and `restore_unscoped=0`: both user apps and non-protected system apps automatically restore stock OEM by default, while preset environment detectors (`detectors.list`), Play Integrity workers, unnamed `com.google.android.gms:*` sub-processes, Keystore-scoped Play Store (`com.android.vending`), and Pixel/GMS `scope.rules` stay protected; OMK/TrickyStore scope sync remains available as an opt-in toggle.
+- Added `user_keep.list` (**Keep RKP**) inverse whitelist in both the native policy engine and WebUI (single-app Bottom Sheet and 4-action batch toolbar) to exempt extra apps back to zero-hook RKP pass-through.
+- Consolidated 14 preset environment/attestation detectors into shared `detectors.list` read consistently by the Zygisk companion, shell scripts, and WebUI.
+- Added **Detectors (N)** and **Scope (N)** filter chips with live counts across all 7 categories (`All`, `Detectors`, `Scope`, `Custom`, `User`, `Google`, `System`), replaced remaining hardcoded `Google` badge/banner labels with dynamic `stock_mfr`, and added WebUI UX upgrades: Settings **Reset Defaults** (`reset-conf`) and **Clear Custom** (`reset-lists`) for seamless upgrades from older configs, real package-list rescan on `#refresh-btn` with spinner/loading/empty states, post-batch **Stop Changed** action (`webui_ctrl.sh restart-apps` skipping protected system/root-manager/WebUI hosts), unsaved-settings indicator, log **Copy** + auto-scroll, and `Escape` sheet dismissal.
+
 ## 1.2.0
 
 - Added WebUI **Multi-select** mode in the Apps tab with **Select All** (across the entire active filter/search result), **Invert** selection, and **Clear** controls, plus a contextual bottom action bar to batch-apply `Full (Google)`, `Stealth (Java)`, or `Default` in one operation.

@@ -38,11 +38,12 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   `resetprop -n` properties aligned with OMK `[device].manufacturer` and the
   Zygisk library calls `DLCLOSE_MODULE_LIBRARY` immediately without hooking.
 - **Built-in WebUI (KernelSU / APatch / WebUI-X)**: Material You WebUI (`webroot/`)
-  to search installed apps (by app name, package name, or UID), manage
-  `user_full.list` / `user_stealth.list` overrides (single or batch multi-select
-  with Select All / Invert / Clear) with Keystore scope badges and detector
-  warnings, toggle `user.conf`, trigger hot-apply, and view live logs without
-  editing files manually.
+  to search installed apps (by app name, package name, or UID), filter across
+  `All`, `Detectors`, `Scope`, `Custom`, `User`, `Google`, and `System` chips,
+  manage `user_full.list` / `user_stealth.list` / `user_keep.list` overrides
+  (single or batch multi-select with Select All / Invert / Clear and one-tap
+  **Stop Changed**), toggle `user.conf`, trigger hot-apply, and copy live logs
+  without editing files manually.
 
 ## Why this is needed
 
@@ -112,9 +113,11 @@ services on Google Pixel devices:
 
 - `runtime.state`: active state snapshot read by the Zygisk companion.
 - `scope.rules`: auto-generated GMS/Pixel package rules refreshed at boot and install.
-- `user.conf` *(optional)*: `sync_omk=1`, `protect_gms=1`, `protect_pixel=1`, `restore_unscoped=1`, `spoof_vendor=0`, `debug=0`. With `restore_unscoped=1` (enabled by default), apps outside OMK `scoop` or TrickyStore / TEESimulator `target.txt` automatically restore stock OEM while Play Integrity workers and Pixel/GMS split rules remain protected; set `restore_unscoped=0` to keep unscoped third-party apps on the RKP manufacturer.
+- `detectors.list`: preset environment/attestation detector package list kept on global RKP by default (synced from the module on boot/install).
+- `user.conf` *(optional)*: `sync_omk=1`, `protect_gms=1`, `protect_pixel=1`, `restore_all_apps=1`, `restore_unscoped=0`, `spoof_vendor=0`, `debug=0`. With `restore_all_apps=1` (enabled by default), non-protected user and system apps automatically restore stock OEM while preset detectors (`detectors.list`), Play Integrity workers, GMS internal sub-processes, Keystore-scoped Play Store, and Pixel/GMS `scope.rules` stay protected; enable `restore_unscoped=1` to instead restrict auto-restoration to apps outside OMK `scoop` or TrickyStore / TEESimulator `target.txt`.
 - `user_full.list` *(optional)*: newline-separated package names for full native + Java stock restore.
 - `user_stealth.list` *(optional)*: newline-separated package names for Java `Build` field restore followed by immediate `dlclose`.
+- `user_keep.list` *(optional)*: newline-separated package names exempted from automatic user-app / unscoped stock restoration (forced zero-hook RKP pass-through).
 - `companion.log` *(when `debug=1`)*: bounded Zygisk companion decision trace.
 
 ## Build & Test

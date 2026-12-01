@@ -33,7 +33,8 @@ rkp_mfr=
 stock_mfr=$stock_m
 stock_attest_mfr=$stock_m
 spoof_vendor=0
-restore_unscoped=1
+restore_unscoped=0
+restore_all_apps=1
 debug=0
 EOF
     chmod 0644 "$STATE_DIR/runtime.state" 2>/dev/null || true

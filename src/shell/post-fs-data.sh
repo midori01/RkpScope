@@ -10,6 +10,8 @@ STATE_DIR="/data/adb/rkp_scope"
 CONF_FILE="$STATE_DIR/user.conf"
 STATE_FILE="$STATE_DIR/runtime.state"
 RULES_FILE="$STATE_DIR/scope.rules"
+DETECTORS_FILE="$STATE_DIR/detectors.list"
+MOD_DETECTORS="$MODDIR/detectors.list"
 REAL_OMK_FILE="$STATE_DIR/real_omk_mfr"
 OMK_CFG="/data/misc/keystore/omk/config.toml"
 BOOT_SENTINEL="/dev/.rkp_scope_boot"
@@ -59,7 +61,8 @@ CFG_SYNC_OMK=1
 CFG_PROTECT_GMS=1
 CFG_PROTECT_PIXEL=1
 CFG_SPOOF_VENDOR=0
-CFG_RESTORE_UNSCOPED=1
+CFG_RESTORE_UNSCOPED=0
+CFG_RESTORE_ALL_APPS=1
 CFG_DEBUG=0
 
 load_user_conf() {
@@ -72,6 +75,7 @@ load_user_conf() {
       protect_pixel=0|protect_pixel=1) CFG_PROTECT_PIXEL="${raw#*=}" ;;
       spoof_vendor=0|spoof_vendor=1) CFG_SPOOF_VENDOR="${raw#*=}" ;;
       restore_unscoped=0|restore_unscoped=1) CFG_RESTORE_UNSCOPED="${raw#*=}" ;;
+      restore_all_apps=0|restore_all_apps=1) CFG_RESTORE_ALL_APPS="${raw#*=}" ;;
       debug=0|debug=1) CFG_DEBUG="${raw#*=}" ;;
     esac
   done < "$CONF_FILE"
@@ -188,6 +192,11 @@ ${gms_block}"
 "
   fi
   write_file_atomic "$RULES_FILE" "$out_body" 0644
+  if [ -r "$MOD_DETECTORS" ]; then
+    det_body=$(cat "$MOD_DETECTORS" 2>/dev/null || true)
+    [ -n "$det_body" ] && write_file_atomic "$DETECTORS_FILE" "${det_body}
+" 0644 || true
+  fi
 }
 
 set_module_description() {
@@ -363,6 +372,7 @@ stock_mfr=${stock_mfr}
 stock_attest_mfr=${stock_attest}
 spoof_vendor=${CFG_SPOOF_VENDOR}
 restore_unscoped=${CFG_RESTORE_UNSCOPED}
+restore_all_apps=${CFG_RESTORE_ALL_APPS}
 debug=${CFG_DEBUG}
 "
   write_file_atomic "$STATE_FILE" "$body" 0644

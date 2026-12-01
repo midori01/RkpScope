@@ -19,7 +19,7 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 - **検出アプリへのフック痕跡ゼロ**
   環境検出系アプリや一般のサードパーティ製アプリに対しては、ブート時の `resetprop -n` と OMK 同期のみで整合を取り、Zygisk モジュール自体は `DLCLOSE_MODULE_LIBRARY` により即座にメモリからアンロードします。
 - **WebUI 内蔵（KernelSU / APatch / WebUI-X 対応）**
-  ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、個別・一括複数選択（すべて選択 / 選択反転 / 解除）による復元リスト（`user_full.list` / `user_stealth.list`）の切り替え、Keystore スコープ確認、`user.conf` 設定変更、即時再適用（Hot Apply）、およびログ確認を行えます。
+  ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、7 種別フィルタ（`すべて` / `検出` / `スコープ` / `カスタム` / `ユーザー` / `Google` / `システム`）、個別・一括複数選択（すべて選択 / 選択反転 / 解除 + 一括強制停止）による復元・維持リスト（`user_full.list` / `user_stealth.list` / `user_keep.list`）の切り替え、`user.conf` 設定変更、即時再適用（Hot Apply）、およびログのコピー・確認を行えます。
 
 ## 背景と解決する課題
 
@@ -48,9 +48,11 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 
 - `runtime.state`: Zygisk Companion が参照する実行時スナップショット。
 - `scope.rules`: 起動時およびインストール時に自動生成される GMS / Pixel 向けルール一覧。
-- `user.conf` *（任意）*: `sync_omk=1`、`protect_gms=1`、`protect_pixel=1`、`restore_unscoped=1`、`spoof_vendor=0`、`debug=0` を指定可能（`restore_unscoped=1` が既定で有効。Play Integrity・GMS・Pixel の境界ルールを保護したまま OMK `scoop` / `target.txt` 未選択アプリを自動で純正メーカーへ復元し、`restore_unscoped=0` で一般アプリも RKP メーカー維持へ戻せます）。
+- `detectors.list`: 既定で RKP メーカーを維持する環境・構成証明検出アプリ一覧（起動・インストール時にモジュールから同期）。
+- `user.conf` *（任意）*: `sync_omk=1`、`protect_gms=1`、`protect_pixel=1`、`restore_all_apps=1`、`restore_unscoped=0`、`spoof_vendor=0`、`debug=0` を指定可能（`restore_all_apps=1` が既定で有効。検出アプリ・Play Integrity・GMS 内部サブプロセス・スコープ内の Play ストア・GMS/Pixel ルールを除き、ユーザー・システムアプリを自動で純正メーカーへ戻します。OMK `scoop` / `target.txt` 連動にしたい場合は `restore_unscoped=1` を有効化してください）。
 - `user_full.list` *（任意）*: ネイティブプロパティと Java `Build` の両方を純正値へ戻すパッケージ一覧（1行1パッケージ）。
 - `user_stealth.list` *（任意）*: Java `Build` フィールドのみ書き換えて即座に `dlclose` するパッケージ一覧（1行1パッケージ）。
+- `user_keep.list` *（任意）*: 自動復元（ユーザーアプリ / スコープ外）から除外し、フックなしで RKP メーカーを維持するパッケージ一覧（1行1パッケージ）。
 - `companion.log` *（`debug=1` 時のみ出力）*: Companion の判定ログ（最大 256 KiB でローテーション）。
 
 ## ビルドとテスト

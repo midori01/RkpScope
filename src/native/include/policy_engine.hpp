@@ -16,6 +16,8 @@ struct StatePaths {
     const char *scope_rules;
     const char *user_full;
     const char *user_stealth;
+    const char *user_keep;
+    const char *detectors;
     const char *debug_log;
     const char *omk_config;
     const char *omk_injector;
@@ -28,6 +30,8 @@ struct StatePaths {
             "/data/adb/rkp_scope/scope.rules",
             "/data/adb/rkp_scope/user_full.list",
             "/data/adb/rkp_scope/user_stealth.list",
+            "/data/adb/rkp_scope/user_keep.list",
+            "/data/adb/rkp_scope/detectors.list",
             "/data/adb/rkp_scope/companion.log",
             "/data/misc/keystore/omk/config.toml",
             "/data/misc/keystore/omk/injector.toml",
@@ -44,7 +48,8 @@ struct RuntimeSnapshot {
     char stock_mfr[PROP_VALUE_MAX] = {0};
     char stock_attest_mfr[PROP_VALUE_MAX] = {0};
     bool spoof_vendor = false;
-    bool restore_unscoped = true;
+    bool restore_unscoped = false;
+    bool restore_all_apps = true;
     bool debug = false;
 };
 
@@ -450,6 +455,7 @@ inline bool load_runtime_snapshot(const char *path, RuntimeSnapshot *out) {
         else if (strcmp(key, "stock_attest_mfr") == 0) copy_str(out->stock_attest_mfr, sizeof(out->stock_attest_mfr), val);
         else if (strcmp(key, "spoof_vendor") == 0) out->spoof_vendor = (strcmp(val, "1") == 0);
         else if (strcmp(key, "restore_unscoped") == 0) out->restore_unscoped = (strcmp(val, "1") == 0);
+        else if (strcmp(key, "restore_all_apps") == 0) out->restore_all_apps = (strcmp(val, "1") == 0);
         else if (strcmp(key, "debug") == 0) out->debug = (strcmp(val, "1") == 0);
 
         if (!has_nl) toml::discard_line(fp);
@@ -616,6 +622,9 @@ inline PolicyDecision evaluate_process(const char *proc_name,
         set_restore(InterceptMode::BuildFieldsOnly, true);
         return out;
     }
+    if (list_file_matches(paths.user_keep, proc_name)) {
+        return out;
+    }
 
     RuleTargetGroup grp = match_scope_rules(paths.scope_rules, proc_name);
     if (grp == RuleTargetGroup::GmsPhenotype) {
@@ -632,12 +641,34 @@ inline PolicyDecision evaluate_process(const char *proc_name,
         return out;
     }
 
-    // Optional Keystore-synced inverse restore: when enabled, any remaining process
-    // outside OMK scoop / TrickyStore / TEESimulator target scope restores stock OEM.
+    if (list_file_matches(paths.detectors, proc_name)) {
+        return out;
+    }
+
+    const bool is_sandboxed = (strstr(proc_name, ":sandboxed_process") != nullptr);
+
+    // Optional Keystore-synced inverse restore: when enabled with an authoritative
+    // provider scope, in-scope processes keep RKP while unscoped ones restore stock OEM.
     if (snap.restore_unscoped &&
-        strstr(proc_name, ":sandboxed_process") == nullptr &&
-        provider_has_authoritative_scope(paths, snap) &&
-        !provider_intercepts_process(paths, snap, proc_name)) {
+        !is_sandboxed &&
+        provider_has_authoritative_scope(paths, snap)) {
+        if (!provider_intercepts_process(paths, snap, proc_name)) {
+            set_restore(InterceptMode::RuntimeAndBuild, true);
+        }
+        return out;
+    }
+
+    // Default restoration: restore stock OEM for all remaining non-protected processes
+    // (user apps and system apps alike), while protecting detectors, Pixel/GMS rules,
+    // GMS internal sub-processes, and in-scope Play Store (com.android.vending).
+    if (snap.restore_all_apps && !is_sandboxed) {
+        if (strncmp(proc_name, "com.google.android.gms:", 23) == 0) {
+            return out;
+        }
+        if (match_pkg_or_subproc(proc_name, "com.android.vending") &&
+            provider_intercepts_process(paths, snap, proc_name)) {
+            return out;
+        }
         set_restore(InterceptMode::RuntimeAndBuild, true);
         return out;
     }

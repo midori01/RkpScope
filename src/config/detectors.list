@@ -1,0 +1,15 @@
+# Preset environment / attestation detectors (kept on RKP manufacturer by default)
+com.chunqiunativecheck
+com.eltavine.duckdetector
+io.github.vvb2060.keyattestation
+com.byxiaorun.detector
+icu.nullptr.nativetest
+icu.nullptr.applistdetector
+io.github.huskydg.memorydetector
+rikka.safetynetchecker
+gr.nikolasspyr.integritycheck
+com.reveny.nativecheck
+luna.safe.luna
+io.github.vvb2060.mahoshojo
+me.garfieldhan.holmes
+com.zhenxi.hunter

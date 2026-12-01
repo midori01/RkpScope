@@ -139,6 +139,16 @@ button, input {
   height: 36px;
 }
 
+@keyframes rkpSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.icon-btn.spinning svg {
+  animation: rkpSpin 0.8s linear infinite;
+}
+
 .pill {
   display: inline-flex;
   align-items: center;
@@ -229,6 +239,23 @@ button, input {
   opacity: 0.9;
 }
 
+.banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.dirty-banner {
+  background: var(--secondaryContainer);
+  color: var(--onSecondaryContainer);
+  border-radius: 12px;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 12px;
+}
+
 .search-row {
   margin-bottom: 10px;
 }
@@ -270,11 +297,15 @@ button, input {
   cursor: pointer;
 }
 
+.chips-wrap {
+  position: relative;
+}
+
 .chips-scroll {
   display: flex;
-  gap: 8px;
+  gap: 7px;
   overflow-x: auto;
-  padding-bottom: 6px;
+  padding: 0 10px 6px 0;
   margin-bottom: 6px;
   scrollbar-width: none;
 }
@@ -345,6 +376,20 @@ button, input {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
+}
+
+.empty-state {
+  background: var(--surfaceContainer);
+  border: 1px dashed var(--outlineVariant);
+  border-radius: 16px;
+  padding: 24px 16px;
+  text-align: center;
+  color: var(--onSurfaceVariant);
+  font-size: 13px;
+}
+
+.empty-state button {
+  margin-top: 10px;
 }
 
 .apps-list {
@@ -595,6 +640,11 @@ button, input {
   background: var(--secondaryContainer);
   color: var(--onSecondaryContainer);
   border: none;
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 7px 14px;
 }
 
 .btn-outlined {
@@ -607,6 +657,11 @@ button, input {
   background: transparent;
   color: var(--onSurface);
   border: 1px solid var(--outlineVariant);
+  border-radius: 999px;
+  font-weight: 600;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 7px 14px;
 }
 
 .batch-action-bar {
@@ -614,15 +669,15 @@ button, input {
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(var(--window-inset-bottom, 10px) + 8px);
-  width: min(calc(100% - 28px), 460px);
+  width: min(calc(100% - 24px), 472px);
   background: var(--surfaceContainerHigh);
   border: 1px solid var(--outlineVariant);
   border-radius: 28px;
-  padding: 8px 10px;
+  padding: 8px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   z-index: 25;
 }
@@ -636,8 +691,8 @@ button, input {
   border-radius: 999px;
   font-weight: 600;
   cursor: pointer;
-  padding: 10px;
-  font-size: 12px;
+  padding: 9px 6px;
+  font-size: 11.5px;
 }
 
 .batch-action-bar button:disabled {
