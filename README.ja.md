@@ -21,6 +21,12 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 - **WebUI 内蔵（KernelSU / APatch / WebUI-X 対応）**
   ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、7 種別フィルタ（`すべて` / `検出` / `スコープ` / `カスタム` / `ユーザー` / `Google` / `システム`）、個別・一括複数選択（すべて選択 / 選択反転 / 解除 + 一括強制停止）による復元・維持リスト（`user_full.list` / `user_stealth.list` / `user_keep.list`）の切り替え、`user.conf` 設定変更、即時再適用（Hot Apply）、およびログのコピー・確認を行えます。
 
+## 再起動せずに変更を適用する
+
+keybox を切り替えたら、WebUI の **即時適用（Hot Apply）** を選択してください。結果は WebUI に表示されます。新しく起動するアプリには、スコープに応じた最新のメーカー名が反映されます。実行中のアプリは強制停止してから開き直してください。実行中の `system_server` インスタンスは再起動するまでその値を維持します。すでに起動している WebView zygote や app zygote からフォークされたプロセスは親プロセスの値を維持します。
+
+ホットインストール対応インストーラ（`KSU_HAS_HOT_INSTALL`）を備えた KernelSU では、アプリからのインストール時に現在のモジュールが有効かつこのブートで実行済みで、削除予定がなく、`arm64-v8a.so` が同一であれば更新が即時に適用されます。他のマネージャーや条件では再起動が必要です。
+
 ## 背景と解決する課題
 
 公開されている RKP keybox の証明書拡張（`OID 1.3.6.1.4.1.11129.2.1.30` / CBOR `map[3]`）には発行元 OEM のメーカー名が格納されています。端末側の `ro.product.manufacturer` や `ro.product.manufacturer_for_attestation` がこの値と食い違うと、環境検出アプリで不整合が指摘されたり、OMK の `config.toml` `[device].manufacturer` との不一致で `CANNOT_ATTEST_IDS` が発生したりします。
@@ -40,7 +46,7 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
   - `/data/adb/rkp_scope/boot.state` にカーネルのブート ID と Zygote 起動時のメーカー名を記録します。純正メーカー名はブートごとに一度だけ取得し、再適用（Hot Apply）時の上書きを防ぎます。
   - `resetprop -n` でグローバルプロパティを更新したうえで、OMK `config.toml` のパーミッション（`0660`）・所有者（`1017:1017`）・SELinux コンテキストを維持したまま `[device].manufacturer` をアトミックに更新し、`/data/adb/rkp_scope/runtime.state` と `scope.rules` を生成します。
 - **Zygisk Companion / プロパティフック（`arm64-v8a.so`）**
-  - 検出アプリ、`com.google.android.gms.unstable`、`com.google.android.gms:snet`、および対象外の一般アプリは即座にアンロードします。
+  - 復元対象のプロセスでは `Build.MANUFACTURER` と `Build.MANUFACTURER_FOR_ATTESTATION` を純正値に揃えます。グローバル値を使うプロセスでは、keybox をライブで切り替えた後に限り現在のグローバル値に揃えます（それ以外は書き換えません）。検出アプリや `com.google.android.gms.unstable`、`com.google.android.gms:snet` など、グローバル値を使うプロセスではライブラリをアンロードします。
   - GMS Phenotype 対象プロセス（`com.google.android.gms`、`com.google.android.gms:persistent`）は表示系（`Build.MANUFACTURER` / `ro.product.manufacturer`）のみを純正値へ復元し、構成証明用の `manufacturer_for_attestation` は RKP 値を維持します。
   - Pixel アプリ（`scope.rules`）はプロバイダのルーティング設定をプロセス単位で参照し、対象外プロセスに対しては `dl_iterate_phdr` と `/proc/self/maps` から特定した `libandroid_runtime.so` への PLT フックおよび `android.os.Build` 静的フィールド書き換えにより純正メーカー名を復元します。
 

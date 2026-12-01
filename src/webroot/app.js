@@ -66,7 +66,7 @@
       ovScopeTitle: "Keystore Scope & Alignment",
       ovScopeDesc: "RKP Scope inspects your Keystore routing rules at launch so System KeyMint callers restore stock OEM while in-scope apps keep the RKP attestation ID.",
       ovActionsTitle: "Live Actions",
-      ovActionsDesc: "Re-read keybox map[3], refresh OMK alignment, and regenerate Pixel scope rules without rebooting.",
+      ovActionsDesc: "Re-read keybox map[3], refresh OMK alignment, and regenerate Pixel scope rules. Force-stop running apps to apply the new manufacturer.",
       cfgTitle: "Module Configuration",
       cfgDesc: "Saved to /data/adb/rkp_scope/user.conf and immediately applied via hot-apply.",
       confDirtyNote: "Unsaved changes — tap Save & Apply to write and activate.",
@@ -154,7 +154,7 @@
       outScopeNote: "Outside Keystore target list (Keystore calls fall back to hardware System KeyMint).",
       toastSaved: "Updated rule. Force-stop app to apply.",
       toastConfSaved: "Configuration saved and applied.",
-      toastHotApplied: "Hot-apply completed.",
+      hotApplied: "Hot-apply completed.",
       toastScanned: "Pixel app scope rescanned.",
       toastRestarted: (pkg) => `Force-stopped ${pkg}.`,
       toastCleared: "Companion log cleared.",
@@ -207,7 +207,7 @@
       ovScopeTitle: "Keystore スコープと同期状況",
       ovScopeDesc: "起動時に Keystore のルーティング設定を参照し、System KeyMint 側のアプリのみ純正メーカー名を自動復元します。",
       ovActionsTitle: "クイック操作",
-      ovActionsDesc: "再起動せずに RKP keybox の再読込、OMK 同期、Pixel ルール更新を実行します。",
+      ovActionsDesc: "RKP keybox の再読込、OMK 同期、Pixel ルール更新を実行します。新しいメーカー名を反映するには、実行中のアプリを強制停止してください。",
       cfgTitle: "モジュール設定",
       cfgDesc: "/data/adb/rkp_scope/user.conf に保存し、即時反映します。",
       confDirtyNote: "未保存の変更があります。「保存して適用」をタップして反映してください。",
@@ -295,7 +295,7 @@
       outScopeNote: "Keystore 対象外です（実機ハードウェアの System KeyMint にフォールバックします）。",
       toastSaved: "設定を保存しました。アプリを再起動すると反映されます。",
       toastConfSaved: "設定を保存して適用しました。",
-      toastHotApplied: "即時適用が完了しました。",
+      hotApplied: "即時適用が完了しました。",
       toastScanned: "Pixel スコープを再スキャンしました。",
       toastRestarted: (pkg) => `${pkg} を強制停止しました。`,
       toastCleared: "companion.log を消去しました。",
@@ -1649,9 +1649,31 @@
       }
     };
 
+    const clearHotApplyOutput = () => {
+      document.querySelectorAll(".hot-apply-output").forEach((el) => {
+        el.classList.add("hidden");
+        el.textContent = "";
+      });
+    };
+
     bindMutation(["btn-hot-apply-top", "btn-hot-apply"], async () => {
-      if (window.ksu) await execRoot(ctrlCmd(["hot-apply"]));
-      if (await refreshAll(true)) showToast(t().toastHotApplied);
+      const panels = document.querySelectorAll(".hot-apply-output");
+      clearHotApplyOutput();
+      try {
+        const output = (window.ksu ? (await execRoot(ctrlCmd(["hot-apply"]))).trim() : "") || t().hotApplied;
+        panels.forEach((el) => {
+          el.classList.remove("hidden");
+          el.textContent = output;
+        });
+        await refreshAll(true);
+      } catch (err) {
+        const msg = err?.message || String(err);
+        panels.forEach((el) => {
+          el.classList.remove("hidden");
+          el.textContent = msg;
+        });
+        throw err;
+      }
     });
 
     bindMutation(["btn-scan-apps"], async () => {
@@ -1660,6 +1682,7 @@
     });
 
     bindMutation(["btn-save-conf"], async () => {
+      clearHotApplyOutput();
       const vals = {};
       document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
         vals[el.dataset.confKey] = el.checked ? "1" : "0";
@@ -1686,6 +1709,7 @@
     bindMutation(["btn-reset-conf"], async () => {
       const strings = t();
       if (!window.confirm(strings.confirmResetConf)) return;
+      clearHotApplyOutput();
       if (window.ksu) await execRoot(ctrlCmd(["reset-conf"]));
       Object.assign(state.snapshot.conf, DEFAULT_CONF);
       document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {

@@ -150,34 +150,47 @@ inline void write_java_static_string(JNIEnv *env, jclass cls, const char *field_
     env->DeleteLocalRef(jval);
 }
 
-// Early Android 14 leaves MANUFACTURER_FOR_ATTESTATION as "unknown" and ID attestation
-// falls back to MANUFACTURER; keep the pre-restore value so the attested ID stays unchanged.
-inline void pin_attestation_manufacturer(JNIEnv *env, jclass cls) {
-    jfieldID attest_fid = env->GetStaticFieldID(cls, "MANUFACTURER_FOR_ATTESTATION", "Ljava/lang/String;");
-    if (env->ExceptionCheck()) {
+inline bool read_java_static_string(JNIEnv *env, jclass cls, const char *field_name,
+                                    char *buf, size_t cap) {
+    buf[0] = '\0';
+    jfieldID fid = env->GetStaticFieldID(cls, field_name, "Ljava/lang/String;");
+    if (env->ExceptionCheck() || !fid) {
         env->ExceptionClear();
-        return;
+        return false;
     }
-    jfieldID mfr_fid = env->GetStaticFieldID(cls, "MANUFACTURER", "Ljava/lang/String;");
-    if (env->ExceptionCheck() || !attest_fid || !mfr_fid) {
+    auto *cur = static_cast<jstring>(env->GetStaticObjectField(cls, fid));
+    if (env->ExceptionCheck() || !cur) {
         env->ExceptionClear();
-        return;
+        if (cur) env->DeleteLocalRef(cur);
+        return false;
     }
-    auto *attest = static_cast<jstring>(env->GetStaticObjectField(cls, attest_fid));
-    bool missing = (attest == nullptr);
-    if (!missing) {
-        const char *val = env->GetStringUTFChars(attest, nullptr);
-        missing = !val || val[0] == '\0' || strcmp(val, "unknown") == 0;
-        if (val) env->ReleaseStringUTFChars(attest, val);
-        env->DeleteLocalRef(attest);
-    }
-    if (!missing) return;
-    jobject mfr = env->GetStaticObjectField(cls, mfr_fid);
-    if (mfr) {
-        env->SetStaticObjectField(cls, attest_fid, mfr);
-        env->DeleteLocalRef(mfr);
+    bool ok = false;
+    const char *s = env->GetStringUTFChars(cur, nullptr);
+    if (s) {
+        size_t len = strlen(s);
+        if (len >= cap) len = cap - 1;
+        memcpy(buf, s, len);
+        buf[len] = '\0';
+        env->ReleaseStringUTFChars(cur, s);
+        ok = true;
     }
     if (env->ExceptionCheck()) env->ExceptionClear();
+    env->DeleteLocalRef(cur);
+    return ok;
+}
+
+inline void sync_static_string(JNIEnv *env, jclass cls, const char *field_name, const char *val) {
+    if (!val || val[0] == '\0') return;
+    char cur[PROP_VALUE_MAX];
+    if (read_java_static_string(env, cls, field_name, cur, sizeof(cur)) && strcmp(cur, val) == 0) {
+        return;
+    }
+    write_java_static_string(env, cls, field_name, val);
+}
+
+// "unknown" is early Android 14 stock behaviour: attestation then falls back to MANUFACTURER.
+inline bool usable_attest(const char *val) {
+    return val[0] != '\0' && strcmp(val, "unknown") != 0;
 }
 
 } // namespace detail
@@ -218,19 +231,54 @@ inline bool install_runtime_hooks(zygisk::Api *api) {
     return api->pltHookCommit();
 }
 
-inline void patch_java_build_fields(JNIEnv *env, const PropertyOverlay &overlay) {
-    if (!env || overlay.prop_mfr[0] == '\0') return;
+// android.os.Build is preloaded in zygote, so after a live switch its fields keep zygote's
+// boot values. Pass-through processes only rewrite fields that differ from the global props
+// (never on a normal boot); restored processes sync MANUFACTURER_FOR_ATTESTATION (overlay,
+// global, or the pre-write MANUFACTURER when the inherited value is unusable), then MANUFACTURER.
+inline void sync_java_build_fields(JNIEnv *env, const PropertyOverlay &overlay,
+                                   const char *global_mfr, const char *global_attest) {
+    if (!env) return;
+    const bool restore = overlay.prop_mfr[0] != '\0';
+    if (!restore && global_mfr[0] == '\0') return;
+
     jclass build_cls = env->FindClass("android/os/Build");
     if (env->ExceptionCheck() || !build_cls) {
         env->ExceptionClear();
         return;
     }
-    if (overlay.attest_mfr[0] != '\0') {
-        detail::write_java_static_string(env, build_cls, "MANUFACTURER_FOR_ATTESTATION", overlay.attest_mfr);
-    } else {
-        detail::pin_attestation_manufacturer(env, build_cls);
+
+    char cur_mfr[PROP_VALUE_MAX] = {0};
+    char cur_attest[PROP_VALUE_MAX] = {0};
+    const bool have_attest = detail::read_java_static_string(env, build_cls, "MANUFACTURER_FOR_ATTESTATION",
+                                                             cur_attest, sizeof(cur_attest));
+    if (!restore) {
+        if (detail::read_java_static_string(env, build_cls, "MANUFACTURER", cur_mfr, sizeof(cur_mfr))) {
+            if (strcmp(cur_mfr, global_mfr) != 0) {
+                detail::write_java_static_string(env, build_cls, "MANUFACTURER", global_mfr);
+            }
+            if (have_attest && detail::usable_attest(cur_attest) && global_attest[0] != '\0' &&
+                strcmp(cur_attest, global_attest) != 0) {
+                detail::write_java_static_string(env, build_cls, "MANUFACTURER_FOR_ATTESTATION", global_attest);
+            }
+        }
+        env->DeleteLocalRef(build_cls);
+        return;
     }
-    detail::write_java_static_string(env, build_cls, "MANUFACTURER", overlay.prop_mfr);
+
+    const char *attest_target = nullptr;
+    if (overlay.attest_mfr[0] != '\0') {
+        attest_target = overlay.attest_mfr;
+    } else if (global_attest[0] != '\0') {
+        attest_target = global_attest;
+    } else if (!(have_attest && detail::usable_attest(cur_attest)) &&
+               detail::read_java_static_string(env, build_cls, "MANUFACTURER", cur_mfr, sizeof(cur_mfr)) &&
+               cur_mfr[0] != '\0') {
+        attest_target = cur_mfr;
+    }
+    if (attest_target) {
+        detail::sync_static_string(env, build_cls, "MANUFACTURER_FOR_ATTESTATION", attest_target);
+    }
+    detail::sync_static_string(env, build_cls, "MANUFACTURER", overlay.prop_mfr);
     env->DeleteLocalRef(build_cls);
 }
 

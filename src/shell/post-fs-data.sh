@@ -423,8 +423,10 @@ SAVED_STOCK_MFR=$(read_state_field "stock_mfr")
 SAVED_STOCK_ATTEST=$(read_state_field "stock_attest_mfr")
 BOOT_ID=$(cat /proc/sys/kernel/random/boot_id)
 FIRST_RUN_THIS_BOOT=1
+boot_mfr=""
 if [ -f "$BOOT_STATE" ] && [ "$(head -n 1 "$BOOT_STATE")" = "$BOOT_ID" ]; then
   FIRST_RUN_THIS_BOOT=0
+  [ "$1" = "--hot-apply" ] && boot_mfr=$(sed -n '2p' "$BOOT_STATE")
 fi
 
 if [ -z "$KEYBOX_PATH" ] || [ "$KEYBOX_IS_RKP" -ne 1 ] || [ -z "$KEYBOX_MFR" ]; then
@@ -441,10 +443,24 @@ $cur_m
     if [ "$OMK_RESTORED" = "1" ] && [ -d /data/adb/omk ]; then
       : > /data/adb/omk/restart.keymint
     fi
+    pre_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
     if [ -n "$RESETPROP_BIN" ]; then
       is_valid_mfr "$SAVED_STOCK_MFR" && "$RESETPROP_BIN" -n ro.product.manufacturer "$SAVED_STOCK_MFR"
       is_valid_mfr "$SAVED_STOCK_ATTEST" && "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$SAVED_STOCK_ATTEST"
       restore_vendor_mfr
+    fi
+    post_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+    post_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+    prop_failed=0
+    is_valid_mfr "$SAVED_STOCK_MFR" && [ "$post_mfr" != "$SAVED_STOCK_MFR" ] && prop_failed=1
+    is_valid_mfr "$SAVED_STOCK_ATTEST" && [ "$post_attest" != "$SAVED_STOCK_ATTEST" ] && prop_failed=1
+    if [ "$prop_failed" = "1" ]; then
+      fail_msg="Failed: could not apply manufacturer props (stock=${SAVED_STOCK_MFR:-none}/${SAVED_STOCK_ATTEST:-none}, mfr=${post_mfr:-none}, attest=${post_attest:-none})"
+      write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644
+      set_module_description "$fail_msg"
+      echo "$fail_msg" >&2
+      exit 1
     fi
   fi
   write_runtime_state 0 "${KEYBOX_SLUG:-}" "" "${SAVED_STOCK_MFR:-}" "${SAVED_STOCK_ATTEST:-}"
@@ -452,7 +468,17 @@ $cur_m
   write_file_atomic "$STATUS_LOG" "$msg
 " 0644
   set_module_description "$msg"
-  [ "$1" = "--hot-apply" ] && echo "$msg"
+  if [ "$1" = "--hot-apply" ]; then
+    echo "$msg"
+    if is_valid_mfr "$SAVED_STOCK_MFR"; then
+      if [ "$pre_mfr" != "$SAVED_STOCK_MFR" ] || [ "$OMK_RESTORED" = "1" ]; then
+        echo "New app launches use stock '$SAVED_STOCK_MFR'. Force-stop running apps to pick it up."
+      fi
+      if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$SAVED_STOCK_MFR" ]; then
+        echo "The running system_server keeps '$boot_mfr' until it restarts."
+      fi
+    fi
+  fi
   exit 0
 fi
 
@@ -521,8 +547,6 @@ else
   fi
 fi
 
-write_runtime_state 1 "${KEYBOX_SLUG:-}" "$KEYBOX_MFR" "${STOCK_MFR:-}" "${STOCK_ATTEST:-}"
-
 if [ -n "$RESETPROP_BIN" ]; then
   [ "$CUR_MFR" != "$KEYBOX_MFR" ] && "$RESETPROP_BIN" -n ro.product.manufacturer "$KEYBOX_MFR"
   [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] && "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$KEYBOX_MFR"
@@ -533,6 +557,23 @@ if [ -n "$RESETPROP_BIN" ]; then
     restore_vendor_mfr
   fi
 fi
+
+post_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+post_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+prop_failed=0
+if [ "$post_mfr" != "$KEYBOX_MFR" ] || [ "$post_attest" != "$KEYBOX_MFR" ]; then
+  prop_failed=1
+  fail_msg="Failed: could not apply manufacturer props (expected=$KEYBOX_MFR, mfr=${post_mfr:-none}, attest=${post_attest:-none})"
+  write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644
+  set_module_description "$fail_msg"
+  if [ "$1" = "--hot-apply" ]; then
+    echo "$fail_msg" >&2
+    exit 1
+  fi
+fi
+
+write_runtime_state 1 "${KEYBOX_SLUG:-}" "$KEYBOX_MFR" "${STOCK_MFR:-}" "${STOCK_ATTEST:-}"
 
 OMK_STATE="n/a"
 OMK_MODIFIED=0
@@ -567,23 +608,24 @@ if [ -r "$RULES_FILE" ]; then
   PIX_COUNT=$(grep -c '^pkg|pixel|' "$RULES_FILE" 2>/dev/null || echo 0)
 fi
 
-msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
-write_file_atomic "$STATUS_LOG" "$msg
+if [ "$prop_failed" != "1" ]; then
+  msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
+  write_file_atomic "$STATUS_LOG" "$msg
 " 0644
-set_module_description "$msg"
+  set_module_description "$msg"
+fi
 
 if [ "$1" = "--hot-apply" ]; then
   if [ "$OMK_MODIFIED" = "1" ] && [ -d /data/adb/omk ]; then
     : > /data/adb/omk/restart.keymint
   fi
   echo "$msg"
-  boot_mfr=""
-  [ "$FIRST_RUN_THIS_BOOT" = "0" ] && boot_mfr=$(sed -n '2p' "$BOOT_STATE")
-  if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$KEYBOX_MFR" ]; then
-    echo "Reboot recommended: Zygote booted with '$boot_mfr'; reboot so Build.MANUFACTURER_FOR_ATTESTATION reloads '$KEYBOX_MFR'."
-  elif [ "$PREV_RKP_MFR" != "$KEYBOX_MFR" ] || [ "$OMK_MODIFIED" = "1" ]; then
-    echo "Reboot if Zygote booted under a different manufacturer so Play Integrity stays consistent."
+  if [ "$CUR_MFR" != "$KEYBOX_MFR" ] || [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] || [ "$OMK_MODIFIED" = "1" ]; then
+    echo "New app launches use '$KEYBOX_MFR'. Force-stop running apps to pick it up."
   else
     echo "Manufacturer properties already aligned."
+  fi
+  if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$KEYBOX_MFR" ]; then
+    echo "The running system_server keeps '$boot_mfr' until it restarts."
   fi
 fi

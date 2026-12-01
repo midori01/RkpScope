@@ -56,4 +56,17 @@ ui_print "- Probing active RKP keybox..."
 run_sh "$MODPATH/post-fs-data.sh" --dry-run | while IFS= read -r ln; do
   ui_print "  $ln"
 done
-ui_print "- Reboot to activate RKP Scope."
+
+LIVE_MODPATH="/data/adb/modules/rkp_scope"
+if [ "${KSU_HAS_HOT_INSTALL:-}" = "true" ] && [ "${BOOTMODE:-false}" = "true" ] &&
+   [ -d "$LIVE_MODPATH" ] && [ ! -f "$LIVE_MODPATH/disable" ] &&
+   [ ! -f "$LIVE_MODPATH/remove" ] && [ -f "$LIVE_MODPATH/zygisk/arm64-v8a.so" ] &&
+   cmp -s "$LIVE_MODPATH/zygisk/arm64-v8a.so" "$MODPATH/zygisk/arm64-v8a.so" &&
+   [ -f "$STATE_DIR/boot.state" ] &&
+   [ "$(head -n 1 "$STATE_DIR/boot.state")" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+  export MODULE_HOT_INSTALL_REQUEST=true
+  export MODULE_HOT_RUN_SCRIPT=action.sh
+  ui_print "- Native library unchanged. Hot install requested."
+else
+  ui_print "- Reboot to activate RKP Scope."
+fi

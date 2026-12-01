@@ -45,6 +45,20 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   **Stop Changed**), toggle `user.conf`, trigger hot-apply, and copy live logs
   without editing files manually.
 
+## Applying changes without reboot
+
+After switching keyboxes, select **Hot Apply**. The WebUI shows the result.
+New app processes use the current manufacturer values for their scope. Force-stop
+and reopen running apps to pick up the change. The running `system_server`
+instance keeps its value until it restarts. Processes forked from an
+already-running WebView zygote or app zygote keep their parent's values.
+
+On KernelSU whose installer supports hot install (`KSU_HAS_HOT_INSTALL`), the
+update is applied right away in app mode when the active module is enabled,
+has run this boot, has no pending removal, and its `arm64-v8a.so` is
+byte-identical to the update's library; other managers or conditions need a
+reboot.
+
 ## Why this is needed
 
 Public RKP keyboxes embed an OEM manufacturer in the certificate provisioning
@@ -94,9 +108,12 @@ services on Google Pixel devices:
   - Writes a single runtime snapshot (`/data/adb/rkp_scope/runtime.state`) and
     target scope rules (`/data/adb/rkp_scope/scope.rules`).
 - **Zygisk Companion + Hook (`arm64-v8a.so`)**:
-  - Immediately calls `DLCLOSE_MODULE_LIBRARY` on detectors, GMS attestation
-    workers (`com.google.android.gms.unstable`, `com.google.android.gms:snet`),
-    and regular third-party apps.
+  - Restored processes get stock `Build.MANUFACTURER` /
+    `Build.MANUFACTURER_FOR_ATTESTATION`; after a live keybox switch,
+    pass-through processes get the current global values (no writes otherwise).
+    Pass-through processes such as detectors and GMS attestation
+    workers (`com.google.android.gms.unstable`, `com.google.android.gms:snet`)
+    unload the library via `DLCLOSE_MODULE_LIBRARY`.
   - For GMS Phenotype processes (`com.google.android.gms`,
     `com.google.android.gms:persistent`), restores `Build.MANUFACTURER` /
     `ro.product.manufacturer` while leaving `manufacturer_for_attestation` on the

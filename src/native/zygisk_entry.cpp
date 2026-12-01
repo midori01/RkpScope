@@ -1,5 +1,6 @@
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/system_properties.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -54,6 +55,9 @@ public:
     }
 
     void preAppSpecialize(zygisk::AppSpecializeArgs *args) override {
+        __system_property_get("ro.product.manufacturer", global_mfr_);
+        __system_property_get("ro.product.manufacturer_for_attestation", global_attest_);
+
         if (!args || !args->nice_name) {
             api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
@@ -96,9 +100,7 @@ public:
         }
 
         rkp_scope::configure_overlay(&rkp_scope::detail::g_overlay, dec);
-        mode_ = static_cast<rkp_scope::InterceptMode>(dec.mode);
-
-        if (mode_ == rkp_scope::InterceptMode::BuildFieldsOnly) {
+        if (dec.mode == static_cast<uint8_t>(rkp_scope::InterceptMode::BuildFieldsOnly)) {
             api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
         }
@@ -107,15 +109,15 @@ public:
     }
 
     void postAppSpecialize(const zygisk::AppSpecializeArgs *) override {
-        if (mode_ != rkp_scope::InterceptMode::Unchanged) {
-            rkp_scope::patch_java_build_fields(env_, rkp_scope::detail::g_overlay);
-        }
+        rkp_scope::sync_java_build_fields(env_, rkp_scope::detail::g_overlay,
+                                          global_mfr_, global_attest_);
     }
 
 private:
     zygisk::Api *api_ = nullptr;
     JNIEnv *env_ = nullptr;
-    rkp_scope::InterceptMode mode_ = rkp_scope::InterceptMode::Unchanged;
+    char global_mfr_[PROP_VALUE_MAX] = {0};
+    char global_attest_[PROP_VALUE_MAX] = {0};
 };
 
 } // namespace

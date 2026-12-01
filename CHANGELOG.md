@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Switch keyboxes live with Hot Apply. New app processes get aligned `Build.MANUFACTURER` and `Build.MANUFACTURER_FOR_ATTESTATION` values. Force-stop running apps to pick up the change. The running `system_server` instance keeps its value until it restarts. Processes forked from an already-running WebView zygote or app zygote keep their parent's values.
+- Apply updates right away on KernelSU whose installer supports hot install (`KSU_HAS_HOT_INSTALL`) in app mode when the active module is enabled, ran this boot, and its native library is unchanged; other managers or conditions need a reboot.
+- Show Hot Apply output and failure messages in the WebUI, including when to force-stop running apps.
+
 ## 1.3.1
 
 - Move the per-boot marker from `/dev/.rkp_scope_boot` to `/data/adb/rkp_scope/boot.state` keyed by boot ID, prefer saved stock properties when live values already match the keybox, and skip package scans until Android finishes booting.
