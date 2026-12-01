@@ -1,0 +1,118 @@
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Check module metadata and tag version
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          props = {}
+          for line in pathlib.Path("module.prop.in").read_text().splitlines():
+              if "=" in line:
+                  k, v = line.split("=", 1)
+                  props[k.strip()] = v.strip()
+
+          ver = props["version"]
+          vcode = int(props["versionCode"])
+          upd = json.loads(pathlib.Path("update.json").read_text())
+          assert upd["version"] == ver, f"update.json version {upd['version']} != {ver}"
+          assert int(upd["versionCode"]) == vcode, f"update.json versionCode {upd['versionCode']} != {vcode}"
+          expected_suffix = f"/v{ver}/RKP-Scope-{ver}.zip"
+          assert upd["zipUrl"].endswith(expected_suffix), f"update.json zipUrl {upd['zipUrl']} must end with {expected_suffix}"
+
+          if os.environ.get("REF_TYPE") == "tag":
+              ref_name = os.environ["REF_NAME"]
+              assert ref_name == f"v{ver}", f"Tag {ref_name} != v{ver}"
+          print(f"Verified version={ver} versionCode={vcode}")
+          PY
+          version="$(awk -F= '$1 == "version" { gsub(/\r/, "", $2); print $2; exit }' module.prop.in)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure Android NDK toolchain
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_ROOT:-${ANDROID_NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-}}}"
+          if [ -z "$ndk" ] || [ ! -d "$ndk/toolchains/llvm/prebuilt" ]; then
+            ndk="$(ls -1d "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt 2>/dev/null | sort -V | tail -n 1 || true)"
+            ndk="${ndk%/toolchains/llvm/prebuilt}"
+          fi
+          if [ -z "$ndk" ] || [ ! -d "$ndk/toolchains/llvm/prebuilt" ]; then
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.2.12479018" >/dev/null
+            ndk="$ANDROID_HOME/ndk/27.2.12479018"
+          fi
+          echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
+
+      - name: Build, test, and package module
+        run: bash build.sh
+
+      - name: Upload module artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: RKP-Scope-${{ steps.meta.outputs.version }}
+          path: |
+            dist/RKP-Scope-*.zip
+            dist/RKP-Scope-*.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: RKP-Scope-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Verify checksums
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -c "RKP-Scope-${{ needs.build.outputs.version }}.zip.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          gh release create "$RELEASE_TAG" \
+            "dist/RKP-Scope-${VERSION}.zip" \
+            "dist/RKP-Scope-${VERSION}.zip.sha256" \
+            --verify-tag \
+            --title "RKP Scope ${VERSION}" \
+            --generate-notes

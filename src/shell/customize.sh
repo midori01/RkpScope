@@ -1,0 +1,56 @@
+#!/system/bin/sh
+SKIPUNZIP=0
+
+if [ "$ARCH" != "arm64" ]; then
+  abort "! Only arm64-v8a is supported."
+fi
+
+set_perm_recursive "$MODPATH" 0 0 0755 0644
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+set_perm "$MODPATH/service.sh" 0 0 0755
+set_perm "$MODPATH/action.sh" 0 0 0755
+set_perm "$MODPATH/uninstall.sh" 0 0 0755
+set_perm "$MODPATH/asn1_rkp.sh" 0 0 0644
+[ -f "$MODPATH/zygisk/arm64-v8a.so" ] && set_perm "$MODPATH/zygisk/arm64-v8a.so" 0 0 0644
+
+STATE_DIR="/data/adb/rkp_scope"
+mkdir -p "$STATE_DIR" 2>/dev/null || true
+chmod 0755 "$STATE_DIR" 2>/dev/null || true
+
+# Seed stock_mfr from agreed read-only partition properties if runtime.state does not exist yet.
+if [ ! -f "$STATE_DIR/runtime.state" ]; then
+  v_ven=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
+  v_sys=$(getprop ro.product.system.manufacturer 2>/dev/null | tr -d '\r')
+  stock_m=""
+  [ -n "$v_ven" ] && [ "$v_ven" = "$v_sys" ] && stock_m="$v_ven"
+  if [ -n "$stock_m" ]; then
+    cat > "$STATE_DIR/runtime.state" <<EOF
+version=1
+active=0
+provider=
+rkp_mfr=
+stock_mfr=$stock_m
+stock_attest_mfr=$stock_m
+spoof_vendor=0
+debug=0
+EOF
+    chmod 0644 "$STATE_DIR/runtime.state" 2>/dev/null || true
+  fi
+fi
+
+run_sh() {
+  if [ -x /data/adb/ksu/bin/busybox ]; then
+    /data/adb/ksu/bin/busybox sh "$@"
+  else
+    sh "$@"
+  fi
+}
+
+ui_print "- Scanning Pixel & GMS package scope..."
+run_sh "$MODPATH/post-fs-data.sh" --scan-apps >/dev/null 2>&1 || true
+
+ui_print "- Probing active RKP keybox..."
+run_sh "$MODPATH/post-fs-data.sh" --dry-run | while IFS= read -r ln; do
+  ui_print "  $ln"
+done
+ui_print "- Reboot to activate RKP Scope."

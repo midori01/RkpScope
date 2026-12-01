@@ -1,0 +1,68 @@
+# RKP Scope
+
+[![Build and release](https://github.com/midori01/RkpScope/actions/workflows/build.yml/badge.svg)](https://github.com/midori01/RkpScope/actions/workflows/build.yml)
+
+[English](README.md) | [日本語](README.ja.md)
+
+KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュールです。主に **Google Pixel 端末**を想定して設計されていますが、汎用 Android 端末における RKP・Oh My Keymint（OMK）・GMS の基本的な整合にも対応しています。
+
+使用中の RKP keybox 証明書（`map[3]`）に記載されたメーカー名に合わせてシステムプロパティと OMK 設定を自動同期しつつ、**Keystore のルーティング範囲（スコープ）に応じたプロセス単位の復元**を行うことで、**Google VPN（VPN by Google）**、**Magic Cue（`pixel_pearl`・日本語等の非英語ロケール対応）**、**Pixel カメラ**、**Play Integrity STRONG**、および各種環境検出の通過を同時に実現します。
+
+## 主な特長
+
+- **Google VPN (`com.google.android.apps.privacy.wildlife`) への対応**
+  OMK の `scoop` 対象外プロセスは、実機ハードウェアの **System KeyMint** を直接利用するため、OTP に記録された純正メーカー名（`Google`）が検証されます。本モジュールはスコープ外プロセスに対して `manufacturer_for_attestation` を純正値へ戻すことで、`AndroidHardwareCerts` 生成時の `Error::Km(r#CANNOT_ATTEST_IDS)` およびサーバー認証拒否（`errorState = 5`）を防ぎます。
+- **Magic Cue・日本語ロケールの維持 (`pixel_pearl`)**
+  `com.google.android.gms` および `com.google.android.gms:persistent` に対して `Build.MANUFACTURER` と `ro.product.manufacturer` のみを `Google` に復元します。システム全体のメーカー名を他社製に書き換えた際に生じる Phenotype フラグの格下げ（`PsiEligibility__supported_locales_list` から `ja` や `ja-JP` が外れて利用不可になる問題）を解消しつつ、`com.google.android.gms.unstable` や Play Integrity の検証挙動には影響を与えません。
+- **Keystore スコープ連動の動的判定**
+  プロセス起動時に OMK の `config.toml` / `injector.toml`（`scoop`・`deny_packages`・`[main].enabled`・`[filter].enabled`）、または TrickyStore / TEESimulator の `target.txt` を動的に評価します。プロバイダが介入するアプリは RKP 側の `manufacturer_for_attestation` を維持し、System KeyMint にフォールバックする Pixel 純正アプリ（Google VPN、`com.google.android.as.oss`、衛星メッセージ `stargate`、Pixel カメラ等）には純正値を自動適用します。
+- **検出アプリへのフック痕跡ゼロ**
+  環境検出系アプリや一般のサードパーティ製アプリに対しては、ブート時の `resetprop -n` と OMK 同期のみで整合を取り、Zygisk モジュール自体は `DLCLOSE_MODULE_LIBRARY` により即座にメモリからアンロードします。
+
+## 背景と解決する課題
+
+公開されている RKP keybox の証明書拡張（`OID 1.3.6.1.4.1.11129.2.1.30` / CBOR `map[3]`）には発行元 OEM のメーカー名が格納されています。端末側の `ro.product.manufacturer` や `ro.product.manufacturer_for_attestation` がこの値と食い違うと、環境検出アプリで不整合が指摘されたり、OMK の `config.toml` `[device].manufacturer` との不一致で `CANNOT_ATTEST_IDS` が発生したりします。
+
+一方でシステム全体のメーカー名を単純に上書きすると、Google Pixel では次の問題が起きます。
+
+1. **Magic Cue（日本語を含む地域設定）および GMS Phenotype の無効化**
+   `com.google.android.gms` 系プロセスが Pixel 以外のメーカー名を認識すると、Pixel 専用の Phenotype 判定から外れ、対応言語リストが縮退します。
+2. **スコープ境界における System KeyMint の `CANNOT_ATTEST_IDS`**
+   - OMK の `scoop` に含まれるアプリ（`com.google.android.gms`、`com.google.android.apps.pixel.subzero` 等）は Keystore2 が RKP keybox 側へルーティングされるため、`ro.product.manufacturer_for_attestation` を RKP メーカー名に揃える必要があります。
+   - `scoop` 外の Pixel 純正アプリ（Google VPN `com.google.android.apps.privacy.wildlife`、Private Compute Services `com.google.android.as.oss`、衛星 SOS `com.google.android.apps.stargate`、Pixel カメラ等）は実機の **System KeyMint** が直接処理するため、偽装されたメーカー名を渡すと `Error::Km(r#CANNOT_ATTEST_IDS)` となり認証に失敗します。
+
+## 動作アーキテクチャ
+
+- **`post-fs-data.sh` / `asn1_rkp.sh`（ブート時同期）**
+  - 有効な Keystore プロバイダ（Oh My Keymint / TrickyStore / TEESimulator）を検出し、ITU-T X.690 準拠の ASN.1 DER 構造パーサと RFC 8949 CBOR デコーダを用いて証明書拡張から `map[3]` のメーカー名を取得します。
+  - Zygote 起動前に取得した純正メーカー名を `/dev/.rkp_scope_boot` で保持し、後からキーボックスを入れ替えて再適用（Hot Apply）した場合でも元の純正値が上書きされないよう保護します。
+  - `resetprop -n` でグローバルプロパティを更新したうえで、OMK `config.toml` のパーミッション（`0660`）・所有者（`1017:1017`）・SELinux コンテキストを維持したまま `[device].manufacturer` をアトミックに更新し、`/data/adb/rkp_scope/runtime.state` と `scope.rules` を生成します。
+- **Zygisk Companion / プロパティフック（`arm64-v8a.so`）**
+  - 検出アプリ、`com.google.android.gms.unstable`、`com.google.android.gms:snet`、および対象外の一般アプリは即座にアンロードします。
+  - GMS Phenotype 対象プロセス（`com.google.android.gms`、`com.google.android.gms:persistent`）は表示系（`Build.MANUFACTURER` / `ro.product.manufacturer`）のみを純正値へ復元し、構成証明用の `manufacturer_for_attestation` は RKP 値を維持します。
+  - Pixel アプリ（`scope.rules`）はプロバイダのルーティング設定をプロセス単位で参照し、対象外プロセスに対しては `dl_iterate_phdr` と `/proc/self/maps` から特定した `libandroid_runtime.so` への PLT フックおよび `android.os.Build` 静的フィールド書き換えにより純正メーカー名を復元します。
+
+## 設定と出力ファイル（`/data/adb/rkp_scope/`）
+
+- `runtime.state`: Zygisk Companion が参照する実行時スナップショット。
+- `scope.rules`: 起動時およびインストール時に自動生成される GMS / Pixel 向けルール一覧。
+- `user.conf` *（任意）*: `sync_omk=1`、`protect_gms=1`、`protect_pixel=1`、`spoof_vendor=0`、`debug=0` を指定可能。
+- `user_full.list` *（任意）*: ネイティブプロパティと Java `Build` の両方を純正値へ戻すパッケージ一覧（1行1パッケージ）。
+- `user_stealth.list` *（任意）*: Java `Build` フィールドのみ書き換えて即座に `dlclose` するパッケージ一覧（1行1パッケージ）。
+- `companion.log` *（`debug=1` 時のみ出力）*: Companion の判定ログ（最大 256 KiB でローテーション）。
+
+## ビルドとテスト
+
+Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubuntu-24.04` CI を含む）および実機 Termux の Clang + `lld` ビルドの両方に対応しています。
+
+```sh
+bash build.sh
+```
+
+実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、シェルの ASN.1 DER / CBOR パーサテスト（`tests/shell_parser_test.sh`）、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`dist/RKP-Scope-1.0.0.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
+
+## 謝辞
+
+- [topjohnwu](https://github.com/topjohnwu/Magisk): Zygisk API v4 ヘッダ（`src/native/include/zygisk.hpp`）
+- [Oh My Keymint](https://github.com/ITxiao6666/OhMyKeymint), [TrickyStore](https://github.com/5ec1cff/TrickyStore), [TEESimulator](https://github.com/JingMatrix/TEESimulator): 連携対応している各 Keystore プロバイダプロジェクト
+- [Najip/RKP-Mfr-Auto-Match](https://github.com/Najip/RKP-Mfr-Auto-Match): RKP `map[3]` メーカー名同期の着想にあたり参考としました
