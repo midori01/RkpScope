@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.3.1
+
+- Move the per-boot marker from `/dev/.rkp_scope_boot` to `/data/adb/rkp_scope/boot.state` keyed by boot ID, prefer saved stock properties when live values already match the keybox, and skip package scans until Android finishes booting.
+- Restore the OMK manufacturer when sync is turned off or the provider changes, revert a previously spoofed vendor manufacturer on hot-apply, and handle BOM and CRLF in OMK TOML.
+- Preserve unsaved WebUI settings, queue refreshes, and keep pending force-stops across app policy changes. Protect root managers and WebUI hosts from single-app force-stop.
+- Time out companion socket reads and writes after the connection is established so a stuck companion cannot stall app launch.
+- Preserve the attested manufacturer on early Android 14 builds that report `Build.MANUFACTURER_FOR_ATTESTATION` as `unknown`.
+- Prevent CI NDK installation from failing when `yes` receives SIGPIPE.
+
 ## 1.3.0
 
 - Changed default policy to `restore_all_apps=1` and `restore_unscoped=0`: both user apps and non-protected system apps automatically restore stock OEM by default, while preset environment detectors (`detectors.list`), Play Integrity workers, unnamed `com.google.android.gms:*` sub-processes, Keystore-scoped Play Store (`com.android.vending`), and Pixel/GMS `scope.rules` stay protected; OMK/TrickyStore scope sync remains available as an opt-in toggle.

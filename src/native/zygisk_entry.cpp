@@ -1,4 +1,6 @@
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 #include "ipc_protocol.hpp"
@@ -72,6 +74,9 @@ public:
             api_->setOption(zygisk::Option::DLCLOSE_MODULE_LIBRARY);
             return;
         }
+        const struct timeval io_timeout = {2, 0};
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, &io_timeout, sizeof(io_timeout));
+        setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, &io_timeout, sizeof(io_timeout));
 
         rkp_scope::PolicyRequest req{};
         req.magic = rkp_scope::kIpcMagic;

@@ -150,6 +150,36 @@ inline void write_java_static_string(JNIEnv *env, jclass cls, const char *field_
     env->DeleteLocalRef(jval);
 }
 
+// Early Android 14 leaves MANUFACTURER_FOR_ATTESTATION as "unknown" and ID attestation
+// falls back to MANUFACTURER; keep the pre-restore value so the attested ID stays unchanged.
+inline void pin_attestation_manufacturer(JNIEnv *env, jclass cls) {
+    jfieldID attest_fid = env->GetStaticFieldID(cls, "MANUFACTURER_FOR_ATTESTATION", "Ljava/lang/String;");
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return;
+    }
+    jfieldID mfr_fid = env->GetStaticFieldID(cls, "MANUFACTURER", "Ljava/lang/String;");
+    if (env->ExceptionCheck() || !attest_fid || !mfr_fid) {
+        env->ExceptionClear();
+        return;
+    }
+    auto *attest = static_cast<jstring>(env->GetStaticObjectField(cls, attest_fid));
+    bool missing = (attest == nullptr);
+    if (!missing) {
+        const char *val = env->GetStringUTFChars(attest, nullptr);
+        missing = !val || val[0] == '\0' || strcmp(val, "unknown") == 0;
+        if (val) env->ReleaseStringUTFChars(attest, val);
+        env->DeleteLocalRef(attest);
+    }
+    if (!missing) return;
+    jobject mfr = env->GetStaticObjectField(cls, mfr_fid);
+    if (mfr) {
+        env->SetStaticObjectField(cls, attest_fid, mfr);
+        env->DeleteLocalRef(mfr);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear();
+}
+
 } // namespace detail
 
 inline bool locate_loaded_library(const char *suffix, dev_t *out_dev, ino_t *out_ino) {
@@ -195,10 +225,12 @@ inline void patch_java_build_fields(JNIEnv *env, const PropertyOverlay &overlay)
         env->ExceptionClear();
         return;
     }
-    detail::write_java_static_string(env, build_cls, "MANUFACTURER", overlay.prop_mfr);
     if (overlay.attest_mfr[0] != '\0') {
         detail::write_java_static_string(env, build_cls, "MANUFACTURER_FOR_ATTESTATION", overlay.attest_mfr);
+    } else {
+        detail::pin_attestation_manufacturer(env, build_cls);
     }
+    detail::write_java_static_string(env, build_cls, "MANUFACTURER", overlay.prop_mfr);
     env->DeleteLocalRef(build_cls);
 }
 

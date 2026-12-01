@@ -53,7 +53,7 @@ is_valid_pkg() {
   [ -n "$pkg" ] || return 1
   [ "${#pkg}" -le 192 ] || return 1
   case "$pkg" in
-    *..*|/*|*/|*/*|.*|*.) return 1 ;;
+    *..*|.*|*.|-*) return 1 ;;
     *[!A-Za-z0-9._-]*) return 1 ;;
     *.*) ;;
     *) return 1 ;;
@@ -92,7 +92,7 @@ rewrite_list_without_pkg() {
         if (trimmed == t) next
         print raw
       }
-    ' "$src")
+    ' "$src") || return 1
   fi
 
   out=""
@@ -107,9 +107,9 @@ rewrite_list_without_pkg() {
 
   if [ -z "$out" ]; then
     rm -f "$src"
-    return 0
+  else
+    write_file_atomic "$src" "$out" 0644
   fi
-  write_file_atomic "$src" "$out" 0644
 }
 
 rewrite_list_batch() {
@@ -181,6 +181,7 @@ emit_provider_scope() {
       omk_mfr=$(omk_toml_get_mfr "$OMK_CFG" 2>/dev/null || true)
       replace_mode=$(run_awk '
         BEGIN { sec = ""; rep = 0 }
+        NR == 1 { sub("^" "\357\273\277", "") }
         {
           ln = $0
           gsub(/\r/, "", ln)
@@ -208,12 +209,8 @@ emit_provider_scope() {
     fi
     if [ -r "$OMK_INJ" ]; then
       run_awk '
-        function strip_bom(s) {
-          if (substr(s, 1, 3) == "\357\273\277") return substr(s, 4)
-          return s
-        }
         BEGIN { sec = ""; in_arr = ""; main_en = 1; filt_en = 1 }
-        NR == 1 { $0 = strip_bom($0) }
+        NR == 1 { sub("^" "\357\273\277", "") }
         {
           ln = $0
           gsub(/\r/, "", ln)
@@ -356,7 +353,7 @@ read_conf_summary() {
 
 is_system_critical_restart() {
   case "$1" in
-    android|com.android.systemui|com.android.phone|com.google.android.gms|com.google.android.gms.*)
+    com.android.systemui|com.android.phone|com.google.android.gms|com.google.android.gms.*)
       return 0
       ;;
   esac
@@ -392,7 +389,7 @@ read_validated_pkgs_file() {
       sub(/^[ \t]+/, "", p)
       sub(/[ \t]+$/, "", p)
       if (p == "") next
-      if (length(p) > 192 || index(p, ".") == 0 ||
+      if (length(p) > 192 || index(p, ".") == 0 || p ~ /^-/ ||
           substr(p, 1, 1) == "." || substr(p, length(p), 1) == "." ||
           index(p, "..") > 0 || p !~ /^[A-Za-z0-9._-]+$/) {
         printf "invalid package: %s\n", p > "/dev/stderr"
@@ -491,24 +488,24 @@ case "$cmd" in
     fi
     case "$mode" in
       default)
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove"
+        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove" || exit 1
+        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove" || exit 1
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove" || exit 1
         ;;
       full)
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "add"
+        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "add" || exit 1
+        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove" || exit 1
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove" || exit 1
         ;;
       stealth)
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "add"
+        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "add" || exit 1
+        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove" || exit 1
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove" || exit 1
         ;;
       keep)
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove"
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "add"
+        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "add" || exit 1
+        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove" || exit 1
+        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove" || exit 1
         ;;
       *)
         echo "invalid mode: $mode" >&2
@@ -633,7 +630,7 @@ debug=${debug}
   restart-app)
     pkg="${2:-}"
     is_valid_pkg "$pkg" || { echo "invalid package: $pkg" >&2; exit 2; }
-    if is_system_critical_restart "$pkg"; then
+    if is_restart_protected "$pkg"; then
       echo "refusing to force-stop protected package: $pkg" >&2
       exit 3
     fi

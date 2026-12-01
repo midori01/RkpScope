@@ -82,7 +82,7 @@
       refreshLog: "Refresh",
       clearLog: "Clear",
       close: "Close",
-      restartApp: "Stop & Restart App",
+      restartApp: "Force-stop App",
       heroInactive: "No active RKP map[3] manufacturer",
       heroHeadline: (rkp, stock) => `${rkp || "-"} RKP -> Stock ${stock || "-"}`,
       appsCount: (shown, total) => `Showing ${shown} of ${total} apps (tap any app to configure)`,
@@ -348,8 +348,10 @@
     search: "",
     renderLimit: 80,
     multiSelect: false,
+    modeBusy: false,
     batchBusy: false,
-    refreshBusy: false,
+    refreshPromise: null,
+    queuedRefresh: null,
     packagesLoading: false,
     selectedPkgs: new Set(),
     pendingRestartPkgs: [],
@@ -377,6 +379,7 @@
   };
 
   const t = () => STRINGS[state.lang] || STRINGS.en;
+  const appLabelCollator = new Intl.Collator();
 
   function shellQuote(val) {
     return `'${String(val).replace(/'/g, `'\\''`)}'`;
@@ -573,65 +576,40 @@
     return wrap;
   }
 
-  function loadPackagesFromBridge() {
-    let names = null;
-    const pm = window.ksu && typeof window.ksu.pm === "function" ? window.ksu.pm() : null;
-    if (pm && typeof pm.listPackages === "function") {
-      try {
-        names = JSON.parse(pm.listPackages("all"));
-        const infoMap = new Map();
-        if (typeof pm.getPackagesInfo === "function") {
-          for (let i = 0; i < names.length; i += 100) {
+  function readBridgePackages(bridge) {
+    if (!bridge || typeof bridge.listPackages !== "function") return null;
+    try {
+      const names = JSON.parse(bridge.listPackages("all"));
+      const infoMap = new Map();
+      if (typeof bridge.getPackagesInfo === "function") {
+        for (let i = 0; i < names.length; i += 100) {
+          try {
             const chunk = names.slice(i, i + 100);
-            const arr = JSON.parse(pm.getPackagesInfo(JSON.stringify(chunk)));
+            const arr = JSON.parse(bridge.getPackagesInfo(JSON.stringify(chunk)));
             for (const item of arr) {
               if (item && item.packageName && !item.error) infoMap.set(item.packageName, item);
             }
-          }
+          } catch (_) {}
         }
-        return Array.from(new Set(names)).map((pkg) => {
-          const info = infoMap.get(pkg);
-          const uidVal = info && info.uid != null && info.uid !== "" ? Number(info.uid) : null;
-          return {
-            packageName: pkg,
-            appLabel: (info && info.appLabel) || pkg,
-            isSystem: info ? Boolean(info.isSystem) : pkg.startsWith("com.android."),
-            uid: Number.isFinite(uidVal) ? uidVal : null,
-          };
-        });
-      } catch (_) {
-        names = null;
       }
+      return Array.from(new Set(names)).map((pkg) => {
+        const info = infoMap.get(pkg);
+        const uidVal = info && info.uid != null && info.uid !== "" ? Number(info.uid) : null;
+        return {
+          packageName: pkg,
+          appLabel: (info && info.appLabel) || pkg,
+          isSystem: info ? Boolean(info.isSystem) : pkg.startsWith("com.android."),
+          uid: Number.isFinite(uidVal) ? uidVal : null,
+        };
+      });
+    } catch (_) {
+      return null;
     }
+  }
 
-    if (window.ksu && typeof window.ksu.listPackages === "function") {
-      try {
-        names = JSON.parse(window.ksu.listPackages("all"));
-        const infoMap = new Map();
-        if (typeof window.ksu.getPackagesInfo === "function") {
-          for (let i = 0; i < names.length; i += 100) {
-            const chunk = names.slice(i, i + 100);
-            const arr = JSON.parse(window.ksu.getPackagesInfo(JSON.stringify(chunk)));
-            for (const item of arr) {
-              if (item && item.packageName && !item.error) infoMap.set(item.packageName, item);
-            }
-          }
-        }
-        return Array.from(new Set(names)).map((pkg) => {
-          const info = infoMap.get(pkg);
-          const uidVal = info && info.uid != null && info.uid !== "" ? Number(info.uid) : null;
-          return {
-            packageName: pkg,
-            appLabel: (info && info.appLabel) || pkg,
-            isSystem: info ? Boolean(info.isSystem) : pkg.startsWith("com.android."),
-            uid: Number.isFinite(uidVal) ? uidVal : null,
-          };
-        });
-      } catch (_) {
-        return null;
-      }
-    }
-    return null;
+  function loadPackagesFromBridge() {
+    const pm = typeof window.ksu.pm === "function" ? window.ksu.pm() : null;
+    return readBridgePackages(pm) || readBridgePackages(window.ksu);
   }
 
   async function loadPackages() {
@@ -823,7 +801,7 @@
     }
     list.sort((a, b) => {
       if (a.info.priority !== b.info.priority) return a.info.priority - b.info.priority;
-      return a.pkgObj.appLabel.localeCompare(b.pkgObj.appLabel);
+      return appLabelCollator.compare(a.pkgObj.appLabel, b.pkgObj.appLabel);
     });
     return list;
   }
@@ -1115,13 +1093,8 @@
 
   function updateConfDirtyState() {
     const strings = t();
-    const s = state.snapshot;
-    let dirty = false;
-    document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
-      const key = el.dataset.confKey;
-      const curVal = el.checked ? "1" : "0";
-      if (curVal !== (s.conf[key] === "1" ? "1" : "0")) dirty = true;
-    });
+    const inputs = document.querySelectorAll("#cfg-list input[data-conf-key]");
+    const dirty = Array.from(inputs).some((el) => el.checked !== el.defaultChecked);
     const bar = document.getElementById("conf-dirty-bar");
     bar.textContent = strings.confDirtyNote;
     bar.classList.toggle("hidden", !dirty);
@@ -1145,6 +1118,10 @@
     document.getElementById("btn-clear-log").textContent = strings.clearLog;
 
     const list = document.getElementById("cfg-list");
+    const edits = new Map();
+    list.querySelectorAll("input[data-conf-key]").forEach((el) => {
+      if (el.checked !== el.defaultChecked) edits.set(el.dataset.confKey, el.checked);
+    });
     list.textContent = "";
     const keys = [
       "sync_omk",
@@ -1170,7 +1147,8 @@
       const input = document.createElement("input");
       input.type = "checkbox";
       input.dataset.confKey = key;
-      input.checked = s.conf[key] === "1";
+      input.defaultChecked = s.conf[key] === "1";
+      input.checked = edits.get(key) ?? input.defaultChecked;
       input.onchange = updateConfDirtyState;
 
       row.append(textWrap, input);
@@ -1245,7 +1223,7 @@
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `mode-opt${info.customMode === mode ? " selected" : ""}`;
-      if (info.isLocked && mode !== "default") btn.disabled = true;
+      btn.disabled = state.modeBusy || (info.isLocked && mode !== "default");
 
       const strong = document.createElement("strong");
       strong.textContent = title;
@@ -1267,7 +1245,7 @@
 
     const restartBtn = document.getElementById("sheet-restart-btn");
     restartBtn.textContent = strings.restartApp;
-    restartBtn.classList.toggle("hidden", CRITICAL_SYSTEM.has(pkgObj.packageName) || pkgObj.packageName.startsWith("com.google.android.gms."));
+    restartBtn.classList.toggle("hidden", isRestartProtected(pkgObj.packageName));
 
     document.getElementById("sheet-close-btn").textContent = strings.close;
     document.getElementById("sheet-backdrop").classList.remove("hidden");
@@ -1279,8 +1257,11 @@
   }
 
   async function selectPackageMode(pkg, mode, confirmMsg) {
+    if (state.modeBusy) return;
     const strings = t();
     if (confirmMsg && !window.confirm(confirmMsg)) return;
+    state.modeBusy = true;
+    document.querySelectorAll(".mode-opt").forEach((btn) => { btn.disabled = true; });
     try {
       if (window.ksu) {
         await execRoot(ctrlCmd(["set-app", pkg, mode]));
@@ -1293,10 +1274,12 @@
       else if (mode === "keep") state.snapshot.keepSet.add(pkg);
 
       renderAll();
-      if (state.activePkg && state.activePkg.packageName === pkg) openSheet(state.activePkg);
       showToast(strings.toastSaved);
     } catch (err) {
       showToast(strings.toastError(err.message));
+    } finally {
+      state.modeBusy = false;
+      if (state.activePkg) openSheet(state.activePkg);
     }
   }
 
@@ -1367,7 +1350,10 @@
         else if (mode === "stealth") state.snapshot.stealthSet.add(pkg);
         else if (mode === "keep") state.snapshot.keepSet.add(pkg);
       }
-      state.pendingRestartPkgs = targets.filter((pkg) => !isRestartProtected(pkg));
+      state.pendingRestartPkgs = Array.from(new Set([
+        ...state.pendingRestartPkgs,
+        ...targets.filter((pkg) => !isRestartProtected(pkg)),
+      ]));
       state.multiSelect = false;
       state.selectedPkgs.clear();
       renderAll();
@@ -1416,52 +1402,67 @@
     }
   }
 
-  async function refreshAll(withLogs, forceRescanPkgs = false) {
-    if (state.refreshBusy) return;
-    state.refreshBusy = true;
-    const refreshBtn = document.getElementById("refresh-btn");
-    if (refreshBtn) refreshBtn.classList.add("spinning");
+  function refreshAll(withLogs, forceRescanPkgs = false) {
+    const queued = state.queuedRefresh;
+    state.queuedRefresh = {
+      withLogs: withLogs || queued?.withLogs,
+      forceRescanPkgs: forceRescanPkgs || queued?.forceRescanPkgs,
+    };
+    if (state.refreshPromise) return state.refreshPromise;
 
-    try {
-      if (window.ksu) {
-        if (typeof window.ksu.moduleInfo === "function") {
+    state.refreshPromise = Promise.resolve().then(async () => {
+      const refreshBtn = document.getElementById("refresh-btn");
+      refreshBtn.classList.add("spinning");
+      let refreshed = true;
+      try {
+        while (state.queuedRefresh) {
+          const next = state.queuedRefresh;
+          state.queuedRefresh = null;
+          let compLog = undefined;
           try {
-            const info = JSON.parse(window.ksu.moduleInfo());
-            if (info && info.moduleDir) state.modDir = info.moduleDir;
-          } catch (_) {}
+            if (window.ksu) {
+              if (typeof window.ksu.moduleInfo === "function") {
+                try {
+                  const info = JSON.parse(window.ksu.moduleInfo());
+                  if (info && info.moduleDir) state.modDir = info.moduleDir;
+                } catch (_) {}
+              }
+              const raw = await execRoot(ctrlCmd(["snapshot"]));
+              parseSnapshot(raw);
+            }
+            if (next.forceRescanPkgs || state.packages.length === 0) {
+              state.packagesLoading = true;
+              if (state.packages.length === 0) renderAll();
+              state.packages = await loadPackages();
+              state.packagesLoading = false;
+            }
+            const available = new Set(state.packages.map((p) => p.packageName));
+            if (state.selectedPkgs.size > 0) {
+              for (const pkg of Array.from(state.selectedPkgs)) {
+                if (!available.has(pkg) || LOCKED_PROCESSES.has(pkg)) state.selectedPkgs.delete(pkg);
+              }
+            }
+            if (state.pendingRestartPkgs.length > 0) {
+              state.pendingRestartPkgs = state.pendingRestartPkgs.filter((pkg) => available.has(pkg) && !isRestartProtected(pkg));
+            }
+            if (next.withLogs && window.ksu) {
+              compLog = await execRoot(ctrlCmd(["read-log"])).catch(() => undefined);
+            }
+          } catch (err) {
+            refreshed = false;
+            showToast(t().toastError(err.message));
+          } finally {
+            state.packagesLoading = false;
+            renderAll(compLog);
+          }
         }
-        const raw = await execRoot(ctrlCmd(["snapshot"]));
-        parseSnapshot(raw);
+      } finally {
+        state.refreshPromise = null;
+        refreshBtn.classList.remove("spinning");
       }
-      if (forceRescanPkgs || state.packages.length === 0) {
-        state.packagesLoading = true;
-        if (state.packages.length === 0) renderAll();
-        try {
-          state.packages = await loadPackages();
-        } finally {
-          state.packagesLoading = false;
-        }
-      }
-      const available = new Set(state.packages.map((p) => p.packageName));
-      if (state.selectedPkgs.size > 0) {
-        for (const pkg of Array.from(state.selectedPkgs)) {
-          if (!available.has(pkg) || LOCKED_PROCESSES.has(pkg)) state.selectedPkgs.delete(pkg);
-        }
-      }
-      if (state.pendingRestartPkgs.length > 0) {
-        state.pendingRestartPkgs = state.pendingRestartPkgs.filter((pkg) => available.has(pkg) && !isRestartProtected(pkg));
-      }
-      let compLog = "";
-      if (withLogs && window.ksu) {
-        compLog = await execRoot(ctrlCmd(["read-log"])).catch(() => "");
-      }
-      renderAll(compLog);
-    } catch (err) {
-      showToast(t().toastError(err.message));
-    } finally {
-      state.refreshBusy = false;
-      if (refreshBtn) refreshBtn.classList.remove("spinning");
-    }
+      return refreshed;
+    });
+    return state.refreshPromise;
   }
 
   function renderStaticI18n() {
@@ -1480,6 +1481,22 @@
     renderAppsList();
     renderOverview();
     renderSettingsAndLogs(compLog);
+  }
+
+  function bindMutation(ids, action) {
+    const buttons = ids.map((id) => document.getElementById(id));
+    const run = async () => {
+      if (buttons.some((btn) => btn.disabled)) return;
+      buttons.forEach((btn) => { btn.disabled = true; });
+      try {
+        await action();
+      } catch (err) {
+        showToast(t().toastError(err.message));
+      } finally {
+        buttons.forEach((btn) => { btn.disabled = false; });
+      }
+    };
+    buttons.forEach((btn) => { btn.onclick = run; });
   }
 
   function bindEvents() {
@@ -1509,13 +1526,16 @@
 
     const searchInput = document.getElementById("app-search");
     const clearBtn = document.getElementById("clear-search");
+    let searchTimer;
     searchInput.oninput = () => {
       state.search = searchInput.value;
       state.renderLimit = 80;
       clearBtn.classList.toggle("hidden", !state.search);
-      renderAppsList();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(renderAppsList, 150);
     };
     clearBtn.onclick = () => {
+      clearTimeout(searchTimer);
       searchInput.value = "";
       state.search = "";
       state.renderLimit = 80;
@@ -1629,102 +1649,70 @@
       }
     };
 
-    const runHotApply = async () => {
-      try {
-        if (window.ksu) await execRoot(ctrlCmd(["hot-apply"]));
-        await refreshAll(true);
-        showToast(t().toastHotApplied);
-      } catch (err) {
-        showToast(t().toastError(err.message));
-      }
-    };
-    document.getElementById("btn-hot-apply-top").onclick = runHotApply;
-    document.getElementById("btn-hot-apply").onclick = runHotApply;
+    bindMutation(["btn-hot-apply-top", "btn-hot-apply"], async () => {
+      if (window.ksu) await execRoot(ctrlCmd(["hot-apply"]));
+      if (await refreshAll(true)) showToast(t().toastHotApplied);
+    });
 
-    document.getElementById("btn-scan-apps").onclick = async () => {
-      try {
-        if (window.ksu) await execRoot(ctrlCmd(["scan-apps"]));
-        await refreshAll(false, true);
-        showToast(t().toastScanned);
-      } catch (err) {
-        showToast(t().toastError(err.message));
-      }
-    };
+    bindMutation(["btn-scan-apps"], async () => {
+      if (window.ksu) await execRoot(ctrlCmd(["scan-apps"]));
+      if (await refreshAll(false, true)) showToast(t().toastScanned);
+    });
 
-    document.getElementById("btn-save-conf").onclick = async () => {
-      try {
-        const vals = {};
-        document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
-          vals[el.dataset.confKey] = el.checked ? "1" : "0";
-        });
-        if (window.ksu) {
-          await execRoot(ctrlCmd([
-            "set-conf",
-            vals.sync_omk || "1",
-            vals.protect_gms || "1",
-            vals.protect_pixel || "1",
-            vals.spoof_vendor || "0",
-            vals.debug || "0",
-            vals.restore_unscoped || "0",
-            vals.restore_all_apps || "1",
-          ]));
-          await refreshAll(true);
-        } else {
-          Object.assign(state.snapshot.conf, vals);
-          renderAll();
-        }
-        showToast(t().toastConfSaved);
-      } catch (err) {
-        showToast(t().toastError(err.message));
+    bindMutation(["btn-save-conf"], async () => {
+      const vals = {};
+      document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
+        vals[el.dataset.confKey] = el.checked ? "1" : "0";
+      });
+      if (window.ksu) {
+        await execRoot(ctrlCmd([
+          "set-conf",
+          vals.sync_omk || "1",
+          vals.protect_gms || "1",
+          vals.protect_pixel || "1",
+          vals.spoof_vendor || "0",
+          vals.debug || "0",
+          vals.restore_unscoped || "0",
+          vals.restore_all_apps || "1",
+        ]));
       }
-    };
+      Object.assign(state.snapshot.conf, vals);
+      document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
+        el.defaultChecked = vals[el.dataset.confKey] === "1";
+      });
+      if (await refreshAll(true)) showToast(t().toastConfSaved);
+    });
 
-    document.getElementById("btn-reset-conf").onclick = async () => {
+    bindMutation(["btn-reset-conf"], async () => {
       const strings = t();
       if (!window.confirm(strings.confirmResetConf)) return;
-      try {
-        if (window.ksu) {
-          await execRoot(ctrlCmd(["reset-conf"]));
-          await refreshAll(true);
-        } else {
-          Object.assign(state.snapshot.conf, DEFAULT_CONF);
-          renderAll();
-        }
-        showToast(strings.toastResetConf);
-      } catch (err) {
-        showToast(strings.toastError(err.message));
-      }
-    };
+      if (window.ksu) await execRoot(ctrlCmd(["reset-conf"]));
+      Object.assign(state.snapshot.conf, DEFAULT_CONF);
+      document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
+        el.checked = el.defaultChecked;
+      });
+      if (await refreshAll(true)) showToast(t().toastResetConf);
+    });
 
-    document.getElementById("btn-reset-lists").onclick = async () => {
+    bindMutation(["btn-reset-lists"], async () => {
       const strings = t();
       const s = state.snapshot;
       const customTotal = s.fullSet.size + s.stealthSet.size + s.keepSet.size;
       if (customTotal === 0) return;
       if (!window.confirm(strings.confirmResetLists(customTotal))) return;
-      try {
-        const installed = new Set(state.packages.map((p) => p.packageName));
-        const changed = [
-          ...s.fullSet,
-          ...s.stealthSet,
-          ...s.keepSet,
-        ].filter((pkg) => installed.has(pkg) && !isRestartProtected(pkg));
-        if (window.ksu) {
-          await execRoot(ctrlCmd(["reset-lists"]));
-          await refreshAll(false);
-        } else {
-          s.fullSet.clear();
-          s.stealthSet.clear();
-          s.keepSet.clear();
-          renderAll();
-        }
-        state.pendingRestartPkgs = Array.from(new Set(changed));
-        renderBatchRestartBanner();
-        showToast(strings.toastResetLists);
-      } catch (err) {
-        showToast(strings.toastError(err.message));
-      }
-    };
+      const installed = new Set(state.packages.map((p) => p.packageName));
+      const changed = [
+        ...s.fullSet,
+        ...s.stealthSet,
+        ...s.keepSet,
+      ].filter((pkg) => installed.has(pkg) && !isRestartProtected(pkg));
+      if (window.ksu) await execRoot(ctrlCmd(["reset-lists"]));
+      state.snapshot.fullSet.clear();
+      state.snapshot.stealthSet.clear();
+      state.snapshot.keepSet.clear();
+      state.pendingRestartPkgs = Array.from(new Set([...state.pendingRestartPkgs, ...changed]));
+      if (await refreshAll(false)) showToast(t().toastResetLists);
+    });
 
     document.getElementById("btn-copy-log").onclick = copyLogsToClipboard;
 
@@ -1753,6 +1741,7 @@
     document.getElementById("sheet-restart-btn").onclick = async () => {
       if (!state.activePkg) return;
       const pkg = state.activePkg.packageName;
+      if (isRestartProtected(pkg)) return;
       try {
         if (window.ksu) await execRoot(ctrlCmd(["restart-app", pkg]));
         showToast(t().toastRestarted(pkg));

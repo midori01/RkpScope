@@ -14,7 +14,7 @@ DETECTORS_FILE="$STATE_DIR/detectors.list"
 MOD_DETECTORS="$MODDIR/detectors.list"
 REAL_OMK_FILE="$STATE_DIR/real_omk_mfr"
 OMK_CFG="/data/misc/keystore/omk/config.toml"
-BOOT_SENTINEL="/dev/.rkp_scope_boot"
+BOOT_STATE="$STATE_DIR/boot.state"
 
 # shellcheck source=asn1_rkp.sh
 . "$MODDIR/asn1_rkp.sh"
@@ -154,10 +154,12 @@ exact|gms|com.google.android.gms:persistent
   pixel_block=""
   if [ "$CFG_PROTECT_PIXEL" = "1" ] && is_pixel_hardware; then
     pm_list=""
-    if command -v pm >/dev/null 2>&1; then
-      pm_list=$(pm list packages 2>/dev/null || true)
-    elif [ -x /system/bin/pm ]; then
-      pm_list=$(/system/bin/pm list packages 2>/dev/null || true)
+    if [ "$(getprop sys.boot_completed 2>/dev/null)" = "1" ]; then
+      if command -v pm >/dev/null 2>&1; then
+        pm_list=$(pm list packages 2>/dev/null || true)
+      elif [ -x /system/bin/pm ]; then
+        pm_list=$(/system/bin/pm list packages 2>/dev/null || true)
+      fi
     fi
 
     if [ -n "$pm_list" ]; then
@@ -325,12 +327,25 @@ restore_omk_backup() {
   OMK_RESTORED=0
   if [ -f "$REAL_OMK_FILE" ] && [ -f "$OMK_CFG" ]; then
     orig=$(head -n 1 "$REAL_OMK_FILE" 2>/dev/null | tr -d '\r')
+    rc=0
     if is_valid_mfr "$orig"; then
-      if omk_toml_set_mfr "$OMK_CFG" "$orig" 1 >/dev/null 2>&1; then
-        OMK_RESTORED=1
-      fi
+      omk_toml_set_mfr "$OMK_CFG" "$orig" 1 >/dev/null 2>&1 || rc=$?
+      [ "$rc" = "0" ] && OMK_RESTORED=1
     fi
-    rm -f "$REAL_OMK_FILE"
+    [ "$rc" = "1" ] || rm -f "$REAL_OMK_FILE"
+  fi
+}
+
+restore_vendor_mfr() {
+  vendor_mfr=$(run_awk '/^ro\.product\.vendor\.manufacturer=/ {
+    sub(/^[^=]*=/, "")
+    sub(/\r$/, "")
+    print
+    exit
+  }' /vendor/build.prop 2>/dev/null)
+  cur_v=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
+  if [ -n "$vendor_mfr" ] && [ -n "$PREV_RKP_MFR" ] && [ "$cur_v" = "$PREV_RKP_MFR" ] && [ "$cur_v" != "$vendor_mfr" ]; then
+    "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$vendor_mfr"
   fi
 }
 
@@ -406,13 +421,20 @@ refresh_scope_rules
 PREV_RKP_MFR=$(read_state_field "rkp_mfr")
 SAVED_STOCK_MFR=$(read_state_field "stock_mfr")
 SAVED_STOCK_ATTEST=$(read_state_field "stock_attest_mfr")
+BOOT_ID=$(cat /proc/sys/kernel/random/boot_id)
+FIRST_RUN_THIS_BOOT=1
+if [ -f "$BOOT_STATE" ] && [ "$(head -n 1 "$BOOT_STATE")" = "$BOOT_ID" ]; then
+  FIRST_RUN_THIS_BOOT=0
+fi
 
 if [ -z "$KEYBOX_PATH" ] || [ "$KEYBOX_IS_RKP" -ne 1 ] || [ -z "$KEYBOX_MFR" ]; then
   restore_omk_backup
-  if [ "$1" != "--hot-apply" ] && [ ! -f "$BOOT_SENTINEL" ]; then
-    printf 'stock\n' > "$BOOT_SENTINEL" 2>/dev/null || true
+  if [ "$1" != "--hot-apply" ] && [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
     cur_m=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
     cur_a=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+    write_file_atomic "$BOOT_STATE" "$BOOT_ID
+$cur_m
+" 0600
     is_valid_mfr "$cur_m" && SAVED_STOCK_MFR="$cur_m"
     is_valid_mfr "$cur_a" && SAVED_STOCK_ATTEST="$cur_a"
   elif [ "$1" = "--hot-apply" ]; then
@@ -422,6 +444,7 @@ if [ -z "$KEYBOX_PATH" ] || [ "$KEYBOX_IS_RKP" -ne 1 ] || [ -z "$KEYBOX_MFR" ]; 
     if [ -n "$RESETPROP_BIN" ]; then
       is_valid_mfr "$SAVED_STOCK_MFR" && "$RESETPROP_BIN" -n ro.product.manufacturer "$SAVED_STOCK_MFR"
       is_valid_mfr "$SAVED_STOCK_ATTEST" && "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$SAVED_STOCK_ATTEST"
+      restore_vendor_mfr
     fi
   fi
   write_runtime_state 0 "${KEYBOX_SLUG:-}" "" "${SAVED_STOCK_MFR:-}" "${SAVED_STOCK_ATTEST:-}"
@@ -438,9 +461,11 @@ CUR_ATTEST=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d
 
 STOCK_MFR=""
 STOCK_ATTEST=""
-if [ "$1" != "--hot-apply" ] && [ ! -f "$BOOT_SENTINEL" ]; then
+if [ "$1" != "--hot-apply" ] && [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
   # Cold boot pre-Zygote: record untouched OEM identity before applying resetprop.
-  if is_valid_mfr "$CUR_MFR"; then
+  if [ "$CUR_MFR" = "$KEYBOX_MFR" ] && [ "$SAVED_STOCK_MFR" != "$CUR_MFR" ] && is_valid_mfr "$SAVED_STOCK_MFR"; then
+    STOCK_MFR="$SAVED_STOCK_MFR"
+  elif is_valid_mfr "$CUR_MFR"; then
     STOCK_MFR="$CUR_MFR"
   elif is_valid_mfr "$SAVED_STOCK_MFR"; then
     STOCK_MFR="$SAVED_STOCK_MFR"
@@ -448,7 +473,9 @@ if [ "$1" != "--hot-apply" ] && [ ! -f "$BOOT_SENTINEL" ]; then
     STOCK_MFR=$(first_partition_mfr "$KEYBOX_MFR" || true)
   fi
 
-  if is_valid_mfr "$CUR_ATTEST"; then
+  if [ "$CUR_ATTEST" = "$KEYBOX_MFR" ] && [ "$SAVED_STOCK_ATTEST" != "$CUR_ATTEST" ] && is_valid_mfr "$SAVED_STOCK_ATTEST"; then
+    STOCK_ATTEST="$SAVED_STOCK_ATTEST"
+  elif is_valid_mfr "$CUR_ATTEST"; then
     STOCK_ATTEST="$CUR_ATTEST"
   elif is_valid_mfr "$SAVED_STOCK_ATTEST"; then
     STOCK_ATTEST="$SAVED_STOCK_ATTEST"
@@ -456,7 +483,9 @@ if [ "$1" != "--hot-apply" ] && [ ! -f "$BOOT_SENTINEL" ]; then
     STOCK_ATTEST="$STOCK_MFR"
   fi
 
-  printf '%s\n' "$KEYBOX_MFR" > "$BOOT_SENTINEL" 2>/dev/null || true
+  write_file_atomic "$BOOT_STATE" "$BOOT_ID
+$KEYBOX_MFR
+" 0600
 else
   # Live hot-apply / post-boot: never clobber stock identity with an earlier RKP override.
   if is_valid_mfr "$SAVED_STOCK_MFR"; then
@@ -500,6 +529,8 @@ if [ -n "$RESETPROP_BIN" ]; then
   if [ "$CFG_SPOOF_VENDOR" = "1" ]; then
     cur_v=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
     [ "$cur_v" != "$KEYBOX_MFR" ] && "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$KEYBOX_MFR"
+  elif [ "$1" = "--hot-apply" ]; then
+    restore_vendor_mfr
   fi
 fi
 
@@ -519,6 +550,12 @@ if [ "$CFG_SYNC_OMK" = "1" ] && [ "$KEYBOX_SLUG" = "omk" ] && [ -f "$OMK_CFG" ];
     2) OMK_STATE="aligned" ;;
     *) OMK_STATE="failed" ;;
   esac
+elif [ "$CFG_SYNC_OMK" != "1" ] || [ "$KEYBOX_SLUG" != "omk" ]; then
+  restore_omk_backup
+  if [ "$OMK_RESTORED" = "1" ]; then
+    OMK_STATE="restored"
+    OMK_MODIFIED=1
+  fi
 fi
 
 CAM_STATE="off"
@@ -541,7 +578,7 @@ if [ "$1" = "--hot-apply" ]; then
   fi
   echo "$msg"
   boot_mfr=""
-  [ -f "$BOOT_SENTINEL" ] && boot_mfr=$(head -n 1 "$BOOT_SENTINEL" 2>/dev/null | tr -d '\r')
+  [ "$FIRST_RUN_THIS_BOOT" = "0" ] && boot_mfr=$(sed -n '2p' "$BOOT_STATE")
   if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$KEYBOX_MFR" ]; then
     echo "Reboot recommended: Zygote booted with '$boot_mfr'; reboot so Build.MANUFACTURER_FOR_ATTESTATION reloads '$KEYBOX_MFR'."
   elif [ "$PREV_RKP_MFR" != "$KEYBOX_MFR" ] || [ "$OMK_MODIFIED" = "1" ]; then

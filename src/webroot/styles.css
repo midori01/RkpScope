@@ -233,6 +233,11 @@ button, input {
   gap: 12px;
 }
 
+.info-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
 .info-banner-text p {
   margin: 3px 0 0;
   font-size: 12px;

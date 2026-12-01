@@ -331,12 +331,13 @@ omk_toml_get_mfr() {
   cfg="$1"
   [ -r "$cfg" ] || return 1
   run_awk '
+    NR == 1 { sub("^" "\357\273\277", "") }
+    { gsub(/\r/, "") }
     /^[ \t]*\[[ \t]*device[ \t]*\][ \t]*(#.*)?$/ { in_dev = 1; next }
     /^[ \t]*\[/ { in_dev = 0 }
     in_dev && /^[ \t]*manufacturer[ \t]*=/ {
       val = $0
       sub(/^[^=]*=[ \t]*/, "", val)
-      gsub(/\r/, "", val)
       q = substr(val, 1, 1)
       if (q == "\"" || q == "\047") {
         val = substr(val, 2)
@@ -365,30 +366,53 @@ omk_toml_set_mfr() {
   [ "$cur_mfr" = "$new_mfr" ] && return 2
 
   tmp="${cfg}.rkpscope.tmp.$$"
-  if ! run_awk -v target="$new_mfr" '
-    BEGIN { in_dev = 0; updated = 0 }
-    /^[ \t]*\[[ \t]*device[ \t]*\][ \t]*(#.*)?$/ { in_dev = 1; print; next }
+  if ! run_awk -v target="$new_mfr" -v final_nl="$(tail -c 1 "$cfg" | wc -l)" '
+    function emit(line) {
+      printf "%s%s", sep, line
+      sep = "\n"
+    }
+    BEGIN { replacement = "manufacturer = \"" target "\"" }
+    {
+      raw = $0
+      cr = /\r$/ ? "\r" : ""
+      if (NR == 1) sub("^" "\357\273\277", "")
+      gsub(/\r/, "")
+    }
+    /^[ \t]*\[[ \t]*device[ \t]*\][ \t]*(#.*)?$/ {
+      in_dev = 1
+      device_cr = cr
+      emit(raw)
+      next
+    }
     /^[ \t]*\[/ {
       if (in_dev && !updated) {
-        printf "manufacturer = \"%s\"\n", target
+        emit(replacement device_cr)
         updated = 1
       }
       in_dev = 0
-      print
-      next
     }
     in_dev && /^[ \t]*manufacturer[ \t]*=/ && !updated {
-      printf "manufacturer = \"%s\"\n", target
+      match(raw, /^[ \t]*manufacturer[ \t]*=[ \t]*/)
+      prefix = substr(raw, 1, RLENGTH)
+      rest = substr(raw, RLENGTH + 1)
+      match(rest, /^("([^"\\]|\\.)*"|\047[^\047]*\047|([^#\r]*[^#\r \t])?)/)
+      emit(prefix "\"" target "\"" substr(rest, RLENGTH + 1))
       updated = 1
       next
     }
-    { print }
+    { emit(raw) }
     END {
       if (in_dev && !updated) {
-        printf "manufacturer = \"%s\"\n", target
+        if (final_nl) {
+          emit(replacement device_cr)
+        } else {
+          printf "%s", device_cr
+          emit(replacement)
+        }
         updated = 1
       }
       if (!updated) exit 3
+      if (final_nl) printf "\n"
     }
   ' "$cfg" > "$tmp"; then
     rm -f "$tmp"
@@ -398,7 +422,11 @@ omk_toml_set_mfr() {
   if [ "$preserve_selinux" = "1" ]; then
     chmod 0660 "$tmp" 2>/dev/null || true
     chown 1017:1017 "$tmp" 2>/dev/null || true
-    chcon --reference="$cfg" "$tmp" 2>/dev/null || chcon u:object_r:keystore_data_file:s0 "$tmp" 2>/dev/null || true
+    context=$(stat -c %C "$cfg" 2>/dev/null) || context=""
+    case "$context" in
+      ""|\?) context="u:object_r:keystore_data_file:s0" ;;
+    esac
+    chcon "$context" "$tmp" 2>/dev/null || true
   fi
   mv -f "$tmp" "$cfg" || { rm -f "$tmp"; return 1; }
   return 0

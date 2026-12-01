@@ -85,8 +85,9 @@ services on Google Pixel devices:
   - Parses PEM certificates in the active keybox (Oh My Keymint, TrickyStore, or
     TEESimulator) using an ITU-T X.690 ASN.1 DER structural walker and RFC 8949
     CBOR map decoder.
-  - Captures genuine pre-boot stock properties once per boot via `/dev/.rkp_scope_boot`,
-    applies global `ro.product.manufacturer` and `ro.product.manufacturer_for_attestation`
+  - Captures genuine pre-boot stock properties once per boot. Stores the kernel boot ID
+    and Zygote's boot manufacturer in `/data/adb/rkp_scope/boot.state`.
+  - Applies global `ro.product.manufacturer` and `ro.product.manufacturer_for_attestation`
     via `resetprop -n` (so detectors pass natively with zero Zygisk traces), and
     atomically updates OMK `config.toml [device].manufacturer` preserving file
     ownership (`1017:1017`) and SELinux context.

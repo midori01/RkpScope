@@ -37,7 +37,7 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 
 - **`post-fs-data.sh` / `asn1_rkp.sh`（ブート時同期）**
   - 有効な Keystore プロバイダ（Oh My Keymint / TrickyStore / TEESimulator）を検出し、ITU-T X.690 準拠の ASN.1 DER 構造パーサと RFC 8949 CBOR デコーダを用いて証明書拡張から `map[3]` のメーカー名を取得します。
-  - Zygote 起動前に取得した純正メーカー名を `/dev/.rkp_scope_boot` で保持し、後からキーボックスを入れ替えて再適用（Hot Apply）した場合でも元の純正値が上書きされないよう保護します。
+  - `/data/adb/rkp_scope/boot.state` にカーネルのブート ID と Zygote 起動時のメーカー名を記録します。純正メーカー名はブートごとに一度だけ取得し、再適用（Hot Apply）時の上書きを防ぎます。
   - `resetprop -n` でグローバルプロパティを更新したうえで、OMK `config.toml` のパーミッション（`0660`）・所有者（`1017:1017`）・SELinux コンテキストを維持したまま `[device].manufacturer` をアトミックに更新し、`/data/adb/rkp_scope/runtime.state` と `scope.rules` を生成します。
 - **Zygisk Companion / プロパティフック（`arm64-v8a.so`）**
   - 検出アプリ、`com.google.android.gms.unstable`、`com.google.android.gms:snet`、および対象外の一般アプリは即座にアンロードします。

@@ -16,4 +16,3 @@ if [ -f "$MODDIR/asn1_rkp.sh" ]; then
 fi
 
 rm -rf /data/adb/rkp_scope
-rm -f /dev/.rkp_scope_boot
