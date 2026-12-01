@@ -440,9 +440,6 @@ $cur_m
     is_valid_mfr "$cur_m" && SAVED_STOCK_MFR="$cur_m"
     is_valid_mfr "$cur_a" && SAVED_STOCK_ATTEST="$cur_a"
   elif [ "$1" = "--hot-apply" ]; then
-    if [ "$OMK_RESTORED" = "1" ] && [ -d /data/adb/omk ]; then
-      : > /data/adb/omk/restart.keymint
-    fi
     pre_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
     if [ -n "$RESETPROP_BIN" ]; then
       is_valid_mfr "$SAVED_STOCK_MFR" && "$RESETPROP_BIN" -n ro.product.manufacturer "$SAVED_STOCK_MFR"
@@ -616,9 +613,6 @@ if [ "$prop_failed" != "1" ]; then
 fi
 
 if [ "$1" = "--hot-apply" ]; then
-  if [ "$OMK_MODIFIED" = "1" ] && [ -d /data/adb/omk ]; then
-    : > /data/adb/omk/restart.keymint
-  fi
   echo "$msg"
   if [ "$CUR_MFR" != "$KEYBOX_MFR" ] || [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] || [ "$OMK_MODIFIED" = "1" ]; then
     echo "New app launches use '$KEYBOX_MFR'. Force-stop running apps to pick it up."

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.1
+
+- Stop restarting OMK keymint on Hot Apply. OMK reloads `config.toml` and `keybox.xml` on its own, and the restart dropped Keystore's unlocked state, so user-auth-bound key creation failed until the next reboot.
+
 ## 1.4.0
 
 - Switch keyboxes live with Hot Apply. New app processes get aligned `Build.MANUFACTURER` and `Build.MANUFACTURER_FOR_ATTESTATION` values. Force-stop running apps to pick up the change. The running `system_server` instance keeps its value until it restarts. Processes forked from an already-running WebView zygote or app zygote keep their parent's values.
