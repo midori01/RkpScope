@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.0
+
+- Added a **Keybox** tab. It shows the active provider, keybox path and RKP manufacturer, and each key's certificate chain with its expiry date and days left (amber within 7 days, red within 3 days or when expired). The chain expiry is the earliest expiry of any certificate in it. When the keybox on disk reports a different manufacturer than the one applied, the tab says so and offers Hot Apply.
+- Added **Check revocation**, which looks up every certificate serial in the active keybox (and the StrongBox keybox) in Google's public attestation revocation list over HTTPS. It runs only when you tap it and never at boot. The result reports matches, certificates that could not be checked and files that could not be read, and is shown until the keybox changes.
+- Added StrongBox keybox management for Oh My Keymint. **Generate self-signed** creates a local StrongBox keybox on the device (EC P-256 and RSA 2048, three-level chains, valid for 10 years) and backs up the current file. **Remove** and **Restore backup** are also available; restoring over a different custom file swaps the two, so nothing is lost. OMK retires keys created under the previous StrongBox identity, and restoring the file later does not bring them back. TrickyStore and TEESimulator have no separate StrongBox keybox, so the card shows a note instead.
+- Hot Apply now updates OMK `config.toml` before the manufacturer properties. If the OMK update fails, nothing else changes. If applying the properties or saving the state fails, or the run is interrupted, the OMK change (including restoring the original manufacturer) and the properties are rolled back. On boot, a property failure leaves the module inactive instead of half-applied.
+- Alignment runs (boot, Hot Apply, settings changes, StrongBox actions) no longer overlap. A Hot Apply started while another is running waits up to 30 seconds and then reports Busy.
+- OMK `config.toml` edits accept quoted `"manufacturer"` / `'manufacturer'` keys and are checked before the file is replaced, so a malformed result is never written.
+- A failed restore of the original OMK manufacturer is reported as Failed, and the saved original is kept for the next attempt, including on uninstall. If `config.toml` had no manufacturer before, restoring removes the inserted one.
+- Keyboxes of TrickyStore, TEESimulator or OMK modules that are disabled or marked for removal are no longer picked up from their leftover files.
+- Saving settings and toggling the debug log change only their own keys, so a quick toggle cannot undo a setting that is still being saved. If the Hot Apply that follows fails, the previous settings are restored.
+- **Stop Changed** keeps apps whose force-stop failed in the pending list and reports them.
+- Fixed attestation restore on devices whose stock display manufacturer already matches the keybox but whose attestation manufacturer differs. Processes with nothing to change no longer load hooks.
+
 ## 1.5.0
 
 - Removed the `protect_gms`, `protect_pixel`, `restore_all_apps`, and `restore_unscoped` settings. Settings now shows only OMK sync and vendor override, and the Companion debug log switch sits in the Logs card and applies immediately. Removed keys in `user.conf` are ignored; `sync_omk`, `spoof_vendor`, `debug`, and per-app `user_*.list` files are kept.

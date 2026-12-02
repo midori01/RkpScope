@@ -20,6 +20,53 @@ HOST_CXX="${CXX:-$(command -v clang++ || command -v g++)}"
     tests/native_policy_test.cpp -o build/native_policy_test
 ./build/native_policy_test
 bash tests/shell_parser_test.sh
+bash tests/webui_ctrl_test.sh
+
+JAVAC_BIN="$(command -v javac || true)"
+[ -n "$JAVAC_BIN" ] || { echo "ERROR: javac not found" >&2; exit 1; }
+rm -rf build/kbtool-classes build/kbtool.jar
+mkdir -p build/kbtool-classes
+if ! LC_ALL=C "$JAVAC_BIN" --release 8 -d build/kbtool-classes src/kbtool/com/rkpscope/kbtool/*.java 2>build/javac.err; then
+    if grep -qi 'release version 8 not supported' build/javac.err; then
+        rm -f build/javac.err
+        "$JAVAC_BIN" --release 11 -d build/kbtool-classes src/kbtool/com/rkpscope/kbtool/*.java
+    else
+        cat build/javac.err >&2
+        rm -f build/javac.err
+        exit 1
+    fi
+fi
+rm -f build/javac.err
+bash tests/kbtool_test.sh
+
+find_d8() {
+    local d8_bin cand
+    d8_bin="$(command -v d8 || true)"
+    if [ -n "$d8_bin" ] && [ -x "$d8_bin" ]; then
+        printf '%s\n' "$d8_bin"
+        return 0
+    fi
+    if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/build-tools" ]; then
+        d8_bin=""
+        while IFS= read -r cand; do
+            if [ -f "$cand" ] && [ -x "$cand" ]; then
+                d8_bin="$cand"
+            fi
+        done < <(ls -1d "$ANDROID_HOME/build-tools"/*/d8 2>/dev/null | sort -V || true)
+        if [ -n "$d8_bin" ]; then
+            printf '%s\n' "$d8_bin"
+            return 0
+        fi
+    fi
+    return 1
+}
+D8_BIN="$(find_d8 || true)"
+[ -n "$D8_BIN" ] || { echo "ERROR: d8 not found on PATH or in ANDROID_HOME/build-tools" >&2; exit 1; }
+"$D8_BIN" --min-api 26 --output build/kbtool.jar build/kbtool-classes/com/rkpscope/kbtool/*.class
+if ! unzip -l build/kbtool.jar | awk '$NF == "classes.dex" && ($1 + 0) > 0 { ok = 1 } END { exit !ok }'; then
+    echo "ERROR: build/kbtool.jar missing classes.dex" >&2
+    exit 1
+fi
 
 # 2. Shell & WebUI syntax checks
 for script in src/shell/asn1_rkp.sh src/shell/post-fs-data.sh src/shell/service.sh \
@@ -166,6 +213,7 @@ cp src/shell/customize.sh "$STAGE_DIR/customize.sh"
 cp src/shell/uninstall.sh "$STAGE_DIR/uninstall.sh"
 cp src/shell/webui_ctrl.sh "$STAGE_DIR/webui_ctrl.sh"
 cp src/config/detectors.list "$STAGE_DIR/detectors.list"
+cp build/kbtool.jar "$STAGE_DIR/kbtool.jar"
 
 chmod 0755 \
     "$STAGE_DIR/webroot" \
@@ -180,12 +228,14 @@ chmod 0644 \
     "$STAGE_DIR/asn1_rkp.sh" \
     "$STAGE_DIR/customize.sh" \
     "$STAGE_DIR/detectors.list" \
+    "$STAGE_DIR/kbtool.jar" \
     "$STAGE_DIR/webroot/index.html" \
     "$STAGE_DIR/webroot/styles.css" \
     "$STAGE_DIR/webroot/app.js" \
     "$STAGE_DIR/zygisk/arm64-v8a.so" \
     "$STAGE_DIR/META-INF/com/google/android/updater-script"
 
+find "$STAGE_DIR" -type d -exec chmod 0755 {} +
 rm -f dist/RKP-Scope-*.zip dist/RKP-Scope-*.zip.sha256
 (cd "$STAGE_DIR" && zip -r -q "../../dist/$OUT_NAME" .)
 (cd dist && sha256sum "$OUT_NAME" > "${OUT_NAME}.sha256")

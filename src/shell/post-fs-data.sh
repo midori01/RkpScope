@@ -41,10 +41,11 @@ write_file_atomic() {
   dest="$1"
   body="$2"
   mode="${3:-0644}"
+  [ -d "$dest" ] && return 1
   tmp="${dest}.tmp.$$"
   if printf '%s' "$body" > "$tmp" 2>/dev/null; then
     chmod "$mode" "$tmp" 2>/dev/null || true
-    mv -f "$tmp" "$dest"
+    mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
   else
     rm -f "$tmp"
     return 1
@@ -307,21 +308,69 @@ select_active_keybox() {
     rest="${spec#*|}"
     slug="${rest%%|*}"
     path="${rest#*|}"
+    case "$slug" in
+      omk) mod_dir="/data/adb/modules/oh_my_keymint" ;;
+      tricky_store) mod_dir="/data/adb/modules/tricky_store" ;;
+      teesim) mod_dir="/data/adb/modules/teesim" ;;
+      *) mod_dir="" ;;
+    esac
+    if [ -n "$mod_dir" ] && [ -d "$mod_dir" ] && { [ -f "$mod_dir/disable" ] || [ -f "$mod_dir/remove" ]; }; then
+      continue
+    fi
     probe_xml "$lbl" "$slug" "$path" && return 0
   done
   return 0
 }
 
+begin_omk_transaction() {
+  ensure_state_dir || true
+  OMK_ROLLBACK_FILE="$STATE_DIR/config.toml.rollback.$$"
+  if ! cp -p "$OMK_CFG" "$OMK_ROLLBACK_FILE" 2>/dev/null; then
+    rm -f "$OMK_ROLLBACK_FILE"
+    OMK_ROLLBACK_FILE=""
+    return 1
+  fi
+  TXN=1
+  OMK_SYNCED=1
+}
+
 restore_omk_backup() {
   OMK_RESTORED=0
+  OMK_RESTORE_FAILED=0
   if [ -f "$REAL_OMK_FILE" ] && [ -f "$OMK_CFG" ]; then
     orig=$(head -n 1 "$REAL_OMK_FILE" 2>/dev/null | tr -d '\r')
-    rc=0
-    if is_valid_mfr "$orig"; then
-      omk_toml_set_mfr "$OMK_CFG" "$orig" 1 >/dev/null 2>&1 || rc=$?
-      [ "$rc" = "0" ] && OMK_RESTORED=1
+    if [ "$orig" = "@absent" ] || is_valid_mfr "$orig"; then
+      rc=0
+      rs_cnt=$(omk_toml_mfr_count "$OMK_CFG" 2>/dev/null) || rs_cnt=""
+      if [ "$orig" = "@absent" ] && [ "$rs_cnt" = "0" ]; then
+        rc=2
+      elif [ "$rs_cnt" = "1" ] && [ "$(omk_toml_get_mfr "$OMK_CFG" 2>/dev/null)" = "$orig" ]; then
+        rc=2
+      elif [ "${1:-}" = "active" ] && ! begin_omk_transaction; then
+        OMK_RESTORE_FAILED=1
+        return
+      elif [ "$orig" = "@absent" ]; then
+        omk_toml_del_mfr "$OMK_CFG" >/dev/null 2>&1 || rc=$?
+      else
+        omk_toml_set_mfr "$OMK_CFG" "$orig" 1 >/dev/null 2>&1 || rc=$?
+      fi
+      case "$rc" in
+        0) OMK_RESTORED=1 ;;
+        2) ;;
+        *)
+          OMK_RESTORE_FAILED=1
+          ;;
+      esac
+      if [ "${1:-}" = "active" ] && [ "$OMK_RESTORED" = "0" ]; then
+        OMK_SYNCED=0
+      fi
     fi
-    [ "$rc" = "1" ] || rm -f "$REAL_OMK_FILE"
+    [ "$OMK_RESTORE_FAILED" = "0" ] || return 0
+    if [ "${1:-}" = "active" ]; then
+      OMK_DELETE_BACKUP=1
+    else
+      rm -f "$REAL_OMK_FILE"
+    fi
   fi
 }
 
@@ -334,8 +383,92 @@ restore_vendor_mfr() {
   }' /vendor/build.prop 2>/dev/null)
   cur_v=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
   if [ -n "$vendor_mfr" ] && [ -n "$PREV_RKP_MFR" ] && [ "$cur_v" = "$PREV_RKP_MFR" ] && [ "$cur_v" != "$vendor_mfr" ]; then
-    "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$vendor_mfr"
+    "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$vendor_mfr" || return 1
+    post_v=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
+    [ "$post_v" = "$vendor_mfr" ] || return 1
   fi
+  return 0
+}
+
+rollback_props() {
+  rb_mfr="$1"
+  rb_attest="$2"
+  rb_vendor="$3"
+  [ -n "$RESETPROP_BIN" ] || return 0
+  cur_m=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+  cur_a=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+  cur_v=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
+  if [ -z "$rb_mfr" ]; then
+    [ -n "$cur_m" ] && { "$RESETPROP_BIN" --delete ro.product.manufacturer 2>/dev/null || true; }
+  elif is_valid_mfr "$rb_mfr" && [ "$cur_m" != "$rb_mfr" ]; then
+    "$RESETPROP_BIN" -n ro.product.manufacturer "$rb_mfr" || true
+  fi
+  if [ -z "$rb_attest" ]; then
+    [ -n "$cur_a" ] && { "$RESETPROP_BIN" --delete ro.product.manufacturer_for_attestation 2>/dev/null || true; }
+  elif is_valid_mfr "$rb_attest" && [ "$cur_a" != "$rb_attest" ]; then
+    "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$rb_attest" || true
+  fi
+  if [ -z "$rb_vendor" ]; then
+    [ -n "$cur_v" ] && { "$RESETPROP_BIN" --delete ro.product.vendor.manufacturer 2>/dev/null || true; }
+  elif is_valid_mfr "$rb_vendor" && [ "$cur_v" != "$rb_vendor" ]; then
+    "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$rb_vendor" || true
+  fi
+}
+
+rollback_omk() {
+  [ "$OMK_SYNCED" = "1" ] || return 0
+  rb_tmp="${OMK_CFG}.rkpscope.tmp.$$"
+  if cp -p "$OMK_ROLLBACK_FILE" "$rb_tmp" 2>/dev/null &&
+    omk_preserve_metadata "$OMK_CFG" "$rb_tmp" 1 &&
+    mv -f "$rb_tmp" "$OMK_CFG"; then
+    OMK_SYNCED=0
+    [ "$OMK_CREATED_BACKUP" = "1" ] && rm -f "$REAL_OMK_FILE"
+    return 0
+  fi
+  rm -f "$rb_tmp"
+  OMK_ROLLBACK_FAILED=1
+  fail_msg="Failed: OMK rollback failed; original saved at $OMK_ROLLBACK_FILE"
+  return 1
+}
+
+omk_failed_status_msg() {
+  if [ "${OMK_RESTORE_FAILED:-0}" = "1" ]; then
+    printf 'Failed: could not restore OMK config.toml manufacturer (%s, OMK=failed, GMS=%s, PixelCamera=%s, PixelApps=%s)\n' \
+      "$KEYBOX_LABEL" "$GMS_STATE" "$CAM_STATE" "${PIX_COUNT:-0}"
+  else
+    printf "Failed: could not sync OMK config.toml to '%s' (%s, OMK=failed, GMS=%s, PixelCamera=%s, PixelApps=%s)\n" \
+      "$KEYBOX_MFR" "$KEYBOX_LABEL" "$GMS_STATE" "$CAM_STATE" "${PIX_COUNT:-0}"
+  fi
+}
+
+OMK_ROLLBACK_FILE=""
+OMK_ROLLBACK_FAILED=0
+TXN=0
+TXN_INACTIVE=0
+cleanup_on_exit() {
+  [ "$OMK_ROLLBACK_FAILED" = "0" ] && [ -n "$OMK_ROLLBACK_FILE" ] && rm -f "$OMK_ROLLBACK_FILE"
+  rkp_lock_release
+}
+
+on_signal() {
+  trap '' HUP INT TERM
+  if [ "$TXN" = "1" ]; then
+    rollback_props "$CUR_MFR" "$CUR_ATTEST" "$CUR_VENDOR"
+    if ! rollback_omk; then
+      write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644 || true
+      set_module_description "$fail_msg"
+      echo "$fail_msg" >&2
+    fi
+    TXN=0
+  elif [ "$TXN_INACTIVE" = "1" ]; then
+    rollback_props "$pre_mfr" "$pre_attest" "$pre_vendor"
+    TXN_INACTIVE=0
+  elif [ "$TXN_INACTIVE" = "2" ]; then
+    rm -f "$STATE_FILE" 2>/dev/null || true
+    TXN_INACTIVE=0
+  fi
+  exit 143
 }
 
 first_partition_mfr() {
@@ -367,6 +500,7 @@ write_runtime_state() {
   rkp_mfr="$3"
   stock_mfr="$4"
   stock_attest="$5"
+  keybox_path="${6:-}"
   ensure_state_dir || return 1
   body="version=1
 active=${active_flag}
@@ -376,9 +510,26 @@ stock_mfr=${stock_mfr}
 stock_attest_mfr=${stock_attest}
 spoof_vendor=${CFG_SPOOF_VENDOR}
 debug=${CFG_DEBUG}
+keybox_path=${keybox_path}
 "
   write_file_atomic "$STATE_FILE" "$body" 0644
 }
+
+case "${1:-}" in
+  --dry-run|--scan-apps) ;;
+  --hot-apply)
+    ensure_state_dir || true
+    rkp_lock_acquire 30 || { echo "Busy: another apply is still running; try again." >&2; exit 1; }
+    trap '_rc=$?; cleanup_on_exit; exit "$_rc"' EXIT
+    trap on_signal HUP INT TERM
+    ;;
+  *)
+    ensure_state_dir || true
+    rkp_lock_acquire 5 || true
+    trap '_rc=$?; cleanup_on_exit; exit "$_rc"' EXIT
+    trap on_signal HUP INT TERM
+    ;;
+esac
 
 load_user_conf
 
@@ -417,7 +568,6 @@ if [ -f "$BOOT_STATE" ] && [ "$(head -n 1 "$BOOT_STATE")" = "$BOOT_ID" ]; then
 fi
 
 if [ -z "$KEYBOX_PATH" ] || [ "$KEYBOX_IS_RKP" -ne 1 ] || [ -z "$KEYBOX_MFR" ]; then
-  restore_omk_backup
   if [ "$1" != "--hot-apply" ] && [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
     cur_m=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
     cur_a=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
@@ -429,26 +579,61 @@ $cur_m
   elif [ "$1" = "--hot-apply" ]; then
     pre_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
     pre_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+    pre_vendor=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
+    vendor_failed=0
     if [ -n "$RESETPROP_BIN" ]; then
-      is_valid_mfr "$SAVED_STOCK_MFR" && "$RESETPROP_BIN" -n ro.product.manufacturer "$SAVED_STOCK_MFR"
-      is_valid_mfr "$SAVED_STOCK_ATTEST" && "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$SAVED_STOCK_ATTEST"
-      restore_vendor_mfr
+      TXN_INACTIVE=1
+      is_valid_mfr "$SAVED_STOCK_MFR" && { "$RESETPROP_BIN" -n ro.product.manufacturer "$SAVED_STOCK_MFR" || true; }
+      is_valid_mfr "$SAVED_STOCK_ATTEST" && { "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$SAVED_STOCK_ATTEST" || true; }
+      restore_vendor_mfr || vendor_failed=1
     fi
     post_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
     post_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
     prop_failed=0
     is_valid_mfr "$SAVED_STOCK_MFR" && [ "$post_mfr" != "$SAVED_STOCK_MFR" ] && prop_failed=1
     is_valid_mfr "$SAVED_STOCK_ATTEST" && [ "$post_attest" != "$SAVED_STOCK_ATTEST" ] && prop_failed=1
+    [ "$vendor_failed" = "1" ] && prop_failed=1
     if [ "$prop_failed" = "1" ]; then
+      rollback_props "$pre_mfr" "$pre_attest" "$pre_vendor"
+      TXN_INACTIVE=0
       fail_msg="Failed: could not apply manufacturer props (stock=${SAVED_STOCK_MFR:-none}/${SAVED_STOCK_ATTEST:-none}, mfr=${post_mfr:-none}, attest=${post_attest:-none})"
       write_file_atomic "$STATUS_LOG" "$fail_msg
-" 0644
+" 0644 || true
       set_module_description "$fail_msg"
       echo "$fail_msg" >&2
       exit 1
     fi
+    TXN_INACTIVE=2
   fi
-  write_runtime_state 0 "${KEYBOX_SLUG:-}" "" "${SAVED_STOCK_MFR:-}" "${SAVED_STOCK_ATTEST:-}"
+  restore_omk_backup
+  if ! write_runtime_state 0 "${KEYBOX_SLUG:-}" "" "${SAVED_STOCK_MFR:-}" "${SAVED_STOCK_ATTEST:-}" "${KEYBOX_PATH:-}"; then
+    rm -f "$STATE_FILE" 2>/dev/null || true
+    if [ -e "$STATE_FILE" ] || [ -L "$STATE_FILE" ]; then
+      TXN_INACTIVE=0
+      fail_msg="Failed: could not write runtime.state"
+      write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644 || true
+      set_module_description "$fail_msg"
+      if [ "$1" = "--hot-apply" ]; then
+        echo "$fail_msg" >&2
+        exit 1
+      fi
+      exit 0
+    fi
+  fi
+  TXN_INACTIVE=0
+  trap '' HUP INT TERM
+  if [ "$OMK_RESTORE_FAILED" = "1" ]; then
+    fail_msg="Failed: could not restore OMK config.toml manufacturer"
+    write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644
+    set_module_description "$fail_msg"
+    if [ "$1" = "--hot-apply" ]; then
+      echo "$fail_msg" >&2
+      exit 1
+    fi
+    exit 0
+  fi
   msg="Inactive: no RKP map[3] manufacturer found (provider=${KEYBOX_LABEL:-none}, keybox=${KEYBOX_PATH:-none})"
   write_file_atomic "$STATUS_LOG" "$msg
 " 0644
@@ -476,6 +661,7 @@ fi
 
 CUR_MFR=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
 CUR_ATTEST=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+CUR_VENDOR=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
 
 STOCK_MFR=""
 STOCK_ATTEST=""
@@ -500,10 +686,6 @@ if [ "$1" != "--hot-apply" ] && [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
   elif is_valid_mfr "$STOCK_MFR"; then
     STOCK_ATTEST="$STOCK_MFR"
   fi
-
-  write_file_atomic "$BOOT_STATE" "$BOOT_ID
-$KEYBOX_MFR
-" 0600
 else
   # Live hot-apply / post-boot: never clobber stock identity with an earlier RKP override.
   if is_valid_mfr "$SAVED_STOCK_MFR"; then
@@ -539,58 +721,6 @@ else
   fi
 fi
 
-if [ -n "$RESETPROP_BIN" ]; then
-  [ "$CUR_MFR" != "$KEYBOX_MFR" ] && "$RESETPROP_BIN" -n ro.product.manufacturer "$KEYBOX_MFR"
-  [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] && "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$KEYBOX_MFR"
-  if [ "$CFG_SPOOF_VENDOR" = "1" ]; then
-    cur_v=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
-    [ "$cur_v" != "$KEYBOX_MFR" ] && "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$KEYBOX_MFR"
-  elif [ "$1" = "--hot-apply" ]; then
-    restore_vendor_mfr
-  fi
-fi
-
-post_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
-post_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
-prop_failed=0
-if [ "$post_mfr" != "$KEYBOX_MFR" ] || [ "$post_attest" != "$KEYBOX_MFR" ]; then
-  prop_failed=1
-  fail_msg="Failed: could not apply manufacturer props (expected=$KEYBOX_MFR, mfr=${post_mfr:-none}, attest=${post_attest:-none})"
-  write_file_atomic "$STATUS_LOG" "$fail_msg
-" 0644
-  set_module_description "$fail_msg"
-  if [ "$1" = "--hot-apply" ]; then
-    echo "$fail_msg" >&2
-    exit 1
-  fi
-fi
-
-write_runtime_state 1 "${KEYBOX_SLUG:-}" "$KEYBOX_MFR" "${STOCK_MFR:-}" "${STOCK_ATTEST:-}"
-
-OMK_STATE="n/a"
-OMK_MODIFIED=0
-if [ "$CFG_SYNC_OMK" = "1" ] && [ "$KEYBOX_SLUG" = "omk" ] && [ -f "$OMK_CFG" ]; then
-  cur_omk=$(omk_toml_get_mfr "$OMK_CFG" || true)
-  if [ ! -f "$REAL_OMK_FILE" ] && is_valid_mfr "$cur_omk" && [ "$cur_omk" != "$KEYBOX_MFR" ]; then
-    ensure_state_dir || true
-    write_file_atomic "$REAL_OMK_FILE" "$cur_omk
-" 0600
-  fi
-  rc=0
-  omk_toml_set_mfr "$OMK_CFG" "$KEYBOX_MFR" 1 || rc=$?
-  case "$rc" in
-    0) OMK_STATE="synced"; OMK_MODIFIED=1 ;;
-    2) OMK_STATE="aligned" ;;
-    *) OMK_STATE="failed" ;;
-  esac
-elif [ "$CFG_SYNC_OMK" != "1" ] || [ "$KEYBOX_SLUG" != "omk" ]; then
-  restore_omk_backup
-  if [ "$OMK_RESTORED" = "1" ]; then
-    OMK_STATE="restored"
-    OMK_MODIFIED=1
-  fi
-fi
-
 CAM_STATE="off"
 GMS_STATE="off"
 PIX_COUNT=0
@@ -601,23 +731,149 @@ if [ -r "$RULES_FILE" ]; then
   [ -n "$PIX_COUNT" ] || PIX_COUNT=0
 fi
 
-if [ "$prop_failed" != "1" ]; then
-  if [ "$OMK_STATE" = "failed" ]; then
-    msg="Failed: could not sync OMK config.toml to '$KEYBOX_MFR' ($KEYBOX_LABEL, OMK=failed, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
-  else
-    msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
+OMK_STATE="n/a"
+OMK_MODIFIED=0
+OMK_SYNCED=0
+OMK_CREATED_BACKUP=0
+OMK_DELETE_BACKUP=0
+if [ "$CFG_SYNC_OMK" = "1" ] && [ "$KEYBOX_SLUG" = "omk" ] && [ -f "$OMK_CFG" ]; then
+  backup_failed=0
+  if [ ! -f "$REAL_OMK_FILE" ]; then
+    cur_omk=$(omk_toml_get_mfr "$OMK_CFG" || true)
+    if { is_valid_mfr "$cur_omk" && [ "$cur_omk" != "$KEYBOX_MFR" ]; } ||
+      { [ -z "$cur_omk" ] && [ "$(omk_toml_mfr_count "$OMK_CFG" || true)" = "0" ]; }; then
+      ensure_state_dir || true
+      if write_file_atomic "$REAL_OMK_FILE" "${cur_omk:-@absent}
+" 0600; then
+        OMK_CREATED_BACKUP=1
+      else
+        backup_failed=1
+      fi
+    fi
   fi
-  write_file_atomic "$STATUS_LOG" "$msg
-" 0644
-  set_module_description "$msg"
+  if [ "$backup_failed" = "0" ] && begin_omk_transaction; then
+    rc=0
+    omk_toml_set_mfr "$OMK_CFG" "$KEYBOX_MFR" 1 || rc=$?
+    case "$rc" in
+      0) OMK_STATE="synced"; OMK_MODIFIED=1 ;;
+      2) OMK_STATE="aligned"; OMK_SYNCED=0 ;;
+      *) OMK_STATE="failed"; OMK_SYNCED=0 ;;
+    esac
+  else
+    OMK_STATE="failed"
+  fi
+elif [ "$CFG_SYNC_OMK" != "1" ] || [ "$KEYBOX_SLUG" != "omk" ]; then
+  restore_omk_backup active
+  if [ "$OMK_RESTORE_FAILED" = "1" ]; then
+    OMK_STATE="failed"
+  elif [ "$OMK_RESTORED" = "1" ]; then
+    OMK_STATE="restored"
+    OMK_MODIFIED=1
+  fi
 fi
 
-if [ "$1" = "--hot-apply" ]; then
-  if [ "$OMK_STATE" = "failed" ]; then
+if [ "$OMK_STATE" = "failed" ]; then
+  [ "$OMK_CREATED_BACKUP" = "1" ] && rm -f "$REAL_OMK_FILE"
+  OMK_CREATED_BACKUP=0
+  if [ "$1" = "--hot-apply" ]; then
+    TXN=0
+    msg=$(omk_failed_status_msg)
+    write_file_atomic "$STATUS_LOG" "$msg
+" 0644 || true
+    set_module_description "$msg"
     echo "$msg" >&2
-  else
-    echo "$msg"
+    exit 1
   fi
+fi
+
+vendor_failed=0
+TXN=1
+if [ -n "$RESETPROP_BIN" ]; then
+  [ "$CUR_MFR" != "$KEYBOX_MFR" ] && { "$RESETPROP_BIN" -n ro.product.manufacturer "$KEYBOX_MFR" || true; }
+  [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] && { "$RESETPROP_BIN" -n ro.product.manufacturer_for_attestation "$KEYBOX_MFR" || true; }
+  if [ "$CFG_SPOOF_VENDOR" = "1" ]; then
+    [ "$CUR_VENDOR" != "$KEYBOX_MFR" ] && { "$RESETPROP_BIN" -n ro.product.vendor.manufacturer "$KEYBOX_MFR" || true; }
+  elif [ "$1" = "--hot-apply" ]; then
+    restore_vendor_mfr || vendor_failed=1
+  fi
+fi
+
+post_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+post_attest=$(getprop ro.product.manufacturer_for_attestation 2>/dev/null | tr -d '\r')
+post_vendor=$(getprop ro.product.vendor.manufacturer 2>/dev/null | tr -d '\r')
+prop_failed=0
+if [ "$post_mfr" != "$KEYBOX_MFR" ] || [ "$post_attest" != "$KEYBOX_MFR" ] || [ "$vendor_failed" = "1" ]; then
+  prop_failed=1
+elif [ "$CFG_SPOOF_VENDOR" = "1" ] && [ "$post_vendor" != "$KEYBOX_MFR" ]; then
+  prop_failed=1
+fi
+if [ "$prop_failed" = "1" ]; then
+  rollback_props "$CUR_MFR" "$CUR_ATTEST" "$CUR_VENDOR"
+  fail_msg="Failed: could not apply manufacturer props (expected=$KEYBOX_MFR, mfr=${post_mfr:-none}, attest=${post_attest:-none})"
+  rollback_omk || true
+  TXN=0
+  write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644 || true
+  set_module_description "$fail_msg"
+  if [ "$1" = "--hot-apply" ]; then
+    echo "$fail_msg" >&2
+    exit 1
+  fi
+  if [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
+    live_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+    write_file_atomic "$BOOT_STATE" "$BOOT_ID
+${live_mfr}
+" 0600
+  fi
+  if ! write_runtime_state 0 "${KEYBOX_SLUG:-}" "" "${STOCK_MFR:-}" "${STOCK_ATTEST:-}" "${KEYBOX_PATH:-}"; then
+    rm -f "$STATE_FILE" 2>/dev/null || true
+  fi
+  exit 0
+fi
+
+trap '' HUP INT TERM
+if ! write_runtime_state 1 "${KEYBOX_SLUG:-}" "$KEYBOX_MFR" "${STOCK_MFR:-}" "${STOCK_ATTEST:-}" "${KEYBOX_PATH:-}"; then
+  trap on_signal HUP INT TERM
+  rollback_props "$CUR_MFR" "$CUR_ATTEST" "$CUR_VENDOR"
+  fail_msg="Failed: could not write runtime.state"
+  rollback_omk || true
+  TXN=0
+  write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644 || true
+  set_module_description "$fail_msg"
+  if [ "$1" = "--hot-apply" ]; then
+    echo "$fail_msg" >&2
+    exit 1
+  fi
+  if [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
+    live_mfr=$(getprop ro.product.manufacturer 2>/dev/null | tr -d '\r')
+    write_file_atomic "$BOOT_STATE" "$BOOT_ID
+${live_mfr}
+" 0600 || true
+  fi
+  rm -f "$STATE_FILE" 2>/dev/null || true
+  exit 0
+fi
+TXN=0
+[ "$OMK_DELETE_BACKUP" = "1" ] && rm -f "$REAL_OMK_FILE"
+
+if [ "$1" != "--hot-apply" ] && [ "$FIRST_RUN_THIS_BOOT" = "1" ]; then
+  write_file_atomic "$BOOT_STATE" "$BOOT_ID
+$KEYBOX_MFR
+" 0600 || true
+fi
+
+if [ "$OMK_STATE" = "failed" ]; then
+  msg=$(omk_failed_status_msg)
+else
+  msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
+fi
+write_file_atomic "$STATUS_LOG" "$msg
+" 0644
+set_module_description "$msg"
+
+if [ "$1" = "--hot-apply" ]; then
+  echo "$msg"
   if [ "$CUR_MFR" != "$KEYBOX_MFR" ] || [ "$CUR_ATTEST" != "$KEYBOX_MFR" ] || [ "$OMK_MODIFIED" = "1" ]; then
     echo "New app launches use '$KEYBOX_MFR'. Force-stop running apps to pick it up."
   else
@@ -628,9 +884,6 @@ if [ "$1" = "--hot-apply" ]; then
   fi
   if [ -n "$boot_mfr" ] && [ "$boot_mfr" != "$KEYBOX_MFR" ]; then
     echo "The running system_server keeps '$boot_mfr' until it restarts."
-  fi
-  if [ "$OMK_STATE" = "failed" ]; then
-    exit 1
   fi
 fi
 exit 0

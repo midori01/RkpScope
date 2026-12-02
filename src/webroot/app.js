@@ -49,6 +49,7 @@
     en: {
       navApps: "Apps",
       navOverview: "Scope",
+      navKeybox: "Keybox",
       navSettings: "Settings",
       active: "Active",
       inactive: "Inactive",
@@ -116,6 +117,76 @@
         skipped > 0
           ? `Force-stopped ${stopped} app(s) (${skipped} protected skipped).`
           : `Force-stopped ${stopped} app(s).`,
+      toastBatchRestartFailed: (stopped, skipped, failed) =>
+        skipped > 0
+          ? `Force-stopped ${stopped} app(s); ${failed} failed (${skipped} protected skipped).`
+          : `Force-stopped ${stopped} app(s); ${failed} failed.`,
+      sbTitle: "StrongBox keybox",
+      sbDesc: "Optional separate keybox for StrongBox (/data/misc/keystore/omk/keybox_strongbox.xml).",
+      sbStatusLabel: "Status",
+      sbStatusNone: "Not set: StrongBox follows the TEE keybox",
+      sbStatusLocal: "Local self-signed chain",
+      sbStatusRkp: (mfr) => `RKP keybox (${mfr})`,
+      sbStatusCustom: "Custom keybox",
+      sbPillNone: "TEE",
+      sbPillLocal: "Local",
+      sbPillRkp: "RKP",
+      sbPillCustom: "Custom",
+      sbMfrWarn: "StrongBox and TEE keyboxes report different manufacturers; attestation can only match one.",
+      sbGenerateBtn: "Generate self-signed",
+      sbRemoveBtn: "Remove",
+      sbRestoreBtn: "Restore backup",
+      sbGatingDefault: "A separate StrongBox keybox is only supported by Oh My Keymint.",
+      sbGatingModule: "A separate StrongBox keybox is only supported by Oh My Keymint (module is missing or disabled).",
+      sbGatingDir: "A separate StrongBox keybox is only supported by Oh My Keymint (/data/misc/keystore/omk directory not found).",
+      confirmSbGenerate: "Generate a local self-signed StrongBox keybox (EC P-256 + RSA 2048)?\n\nAny existing non-local keybox_strongbox.xml is backed up first. OMK retires keys created under the previous StrongBox identity and restoring the XML later does not bring those keys back.",
+      confirmSbRemove: "Remove keybox_strongbox.xml so StrongBox follows the TEE keybox?\n\nOMK retires keys created under the previous StrongBox identity and restoring the XML later does not bring those keys back.",
+      confirmSbRestore: "Restore keybox_strongbox.xml from backup?\n\nOMK retires keys created under the previous StrongBox identity and restoring the XML later does not bring those keys back.",
+      toastSbGenerated: "Generated local StrongBox keybox.",
+      toastSbRemoved: "Removed StrongBox keybox.",
+      toastSbRestored: "Restored StrongBox keybox from backup.",
+      kbActiveTitle: "Active keybox",
+      kbProviderLabel: "Keystore Provider",
+      kbPathLabel: "Keybox Path",
+      kbRkpMfrLabel: "RKP Manufacturer",
+      kbRkpUnknown: "RKP, manufacturer unknown",
+      kbNotRkp: "Not an RKP keybox",
+      kbLiveMismatch: (live, applied) =>
+        `The keybox on disk reports ${live}, but ${applied || "none"} is applied. Run Hot Apply.`,
+      kbCheckRevBtn: "Check revocation",
+      kbCheckingRev: "Checking revocation list...",
+      kbRevNoMatch: (rel, checked, skipped) =>
+        `${rel ? `Last checked ${rel}: ` : ""}No match in Google's revocation list (${checked} certificate(s) checked, ${skipped} local certificate(s) skipped)`,
+      kbRevNoCheckable: (skipped) =>
+        skipped > 0
+          ? `No checkable certificates (${skipped} local certificate(s) skipped)`
+          : "No checkable certificates",
+      kbRevOnlyLocal: "Only local self-signed keys; nothing to check",
+      kbRevUnsupported: (n) => `${n} certificate(s) could not be checked (unsupported serial)`,
+      kbRevRevokedTitle: (rel, n) =>
+        `${rel ? `Last checked ${rel}: ` : ""}${n} revoked/suspended cert(s)`,
+      kbRevFailed: (msg) => `Revocation check failed: ${msg}`,
+      kbRevUnknownError: "Unknown error",
+      kbJustNow: "just now",
+      kbMinutesAgo: (n) => `${n}m ago`,
+      kbHoursAgo: (n) => `${n}h ago`,
+      kbDaysAgo: (n) => `${n}d ago`,
+      kbCertsTitle: "Certificates",
+      kbCertsLoading: "Inspecting keybox certificates...",
+      kbCertsEmpty: "No active keybox files found.",
+      kbCertsErrPrefix: (msg) => `Could not inspect certificates: ${msg}`,
+      kbInspectFileFailed: "Failed to inspect file",
+      kbNoKeysFound: "No keys found",
+      kbDeviceId: (id) => `DeviceID: ${id || "-"}`,
+      kbLeafSubject: "Leaf subject",
+      kbSerial: "Serial",
+      kbChainExpiry: "Chain expiry",
+      kbExpired: (d) => `${d} (expired)`,
+      kbDaysLeft: (d, n) => `${d} (${n}d left)`,
+      kbNotYetValid: "not yet valid",
+      kbChainSummary: (n) => `Certificate chain (${n})`,
+      kbCertIssuer: "Issuer",
+      kbCertValid: "Valid",
       badgeCustomFull: (mfr) => `Custom: ${mfr || "Stock"} + Hooks`,
       badgeCustomStealth: (mfr) => `Custom: Force ${mfr || "Stock"}`,
       badgeCustomKeep: (rkp) => `Custom: Keep ${rkp || "keybox"}`,
@@ -175,8 +246,6 @@
         debug: ["Companion debug log", "Logs process names and policy decisions to /data/adb/rkp_scope/companion.log."],
       },
       kvLabels: {
-        provider: "Keystore Provider",
-        rkp_mfr: "RKP map[3] Mfr",
         stock_mfr: "Captured Stock Mfr",
         stock_attest: "Stock Attest Mfr",
         prop_mfr: "Global prop Mfr",
@@ -190,7 +259,8 @@
     ja: {
       navApps: "アプリ",
       navOverview: "状態",
-      navSettings: "設定・ログ",
+      navKeybox: "Keybox",
+      navSettings: "設定",
       active: "有効",
       inactive: "停止中",
       hotApply: "即時適用",
@@ -257,6 +327,76 @@
         skipped > 0
           ? `${stopped} 件を強制停止しました（保護対象 ${skipped} 件スキップ）。`
           : `${stopped} 件を強制停止しました。`,
+      toastBatchRestartFailed: (stopped, skipped, failed) =>
+        skipped > 0
+          ? `${stopped} 件を強制停止、${failed} 件失敗しました（保護対象 ${skipped} 件スキップ）。`
+          : `${stopped} 件を強制停止、${failed} 件失敗しました。`,
+      sbTitle: "StrongBox keybox",
+      sbDesc: "StrongBox 用の個別 keybox（/data/misc/keystore/omk/keybox_strongbox.xml）を管理します。",
+      sbStatusLabel: "状態",
+      sbStatusNone: "未設定: StrongBox は TEE keybox に追従します",
+      sbStatusLocal: "ローカル自己署名チェーン",
+      sbStatusRkp: (mfr) => `RKP keybox (${mfr})`,
+      sbStatusCustom: "カスタム keybox",
+      sbPillNone: "TEE",
+      sbPillLocal: "ローカル",
+      sbPillRkp: "RKP",
+      sbPillCustom: "カスタム",
+      sbMfrWarn: "StrongBox と TEE の keybox でメーカー名が異なります。構成証明は片方にしか一致させられません。",
+      sbGenerateBtn: "自己署名を生成",
+      sbRemoveBtn: "削除",
+      sbRestoreBtn: "バックアップから復元",
+      sbGatingDefault: "個別の StrongBox keybox は Oh My Keymint でのみサポートされています。",
+      sbGatingModule: "個別の StrongBox keybox は Oh My Keymint でのみサポートされています（モジュールが未導入または無効です）。",
+      sbGatingDir: "個別の StrongBox keybox は Oh My Keymint でのみサポートされています（/data/misc/keystore/omk ディレクトリがありません）。",
+      confirmSbGenerate: "ローカル自己署名の StrongBox keybox（EC P-256 + RSA 2048）を生成しますか？\n\n既存の非ローカル keybox_strongbox.xml がある場合はバックアップされます。OMK は以前の StrongBox ID で作成された鍵を無効化するため、後で XML を復元してもそれらの鍵は戻りません。",
+      confirmSbRemove: "keybox_strongbox.xml を削除し、StrongBox が TEE keybox に追従するようにしますか？\n\nOMK は以前の StrongBox ID で作成された鍵を無効化するため、後で XML を復元してもそれらの鍵は戻りません。",
+      confirmSbRestore: "バックアップから keybox_strongbox.xml を復元しますか？\n\nOMK は以前の StrongBox ID で作成された鍵を無効化するため、後で XML を復元してもそれらの鍵は戻りません。",
+      toastSbGenerated: "ローカル StrongBox keybox を生成しました。",
+      toastSbRemoved: "StrongBox keybox を削除しました。",
+      toastSbRestored: "バックアップから StrongBox keybox を復元しました。",
+      kbActiveTitle: "有効な keybox",
+      kbProviderLabel: "プロバイダ",
+      kbPathLabel: "keybox パス",
+      kbRkpMfrLabel: "RKP メーカー",
+      kbRkpUnknown: "RKP（メーカー不明）",
+      kbNotRkp: "非 RKP keybox",
+      kbLiveMismatch: (live, applied) =>
+        `ディスク上の keybox は ${live} を示していますが、適用されているのは ${applied || "なし"} です。即時適用を実行してください。`,
+      kbCheckRevBtn: "失効チェック",
+      kbCheckingRev: "失効リストを確認中...",
+      kbRevNoMatch: (rel, checked, skipped) =>
+        `${rel ? `最終確認 ${rel}: ` : ""}Google の失効リストに一致なし（${checked} 件の証明書を確認・ローカル証明書 ${skipped} 件をスキップ）`,
+      kbRevNoCheckable: (skipped) =>
+        skipped > 0
+          ? `確認可能な証明書がありません（ローカル証明書 ${skipped} 件をスキップ）`
+          : "確認可能な証明書がありません",
+      kbRevOnlyLocal: "ローカル自己署名鍵のみのため確認対象はありません",
+      kbRevUnsupported: (n) => `${n} 件の証明書は確認できませんでした（非対応のシリアル）`,
+      kbRevRevokedTitle: (rel, n) =>
+        `${rel ? `最終確認 ${rel}: ` : ""}${n} 件の失効・停止証明書`,
+      kbRevFailed: (msg) => `失効チェックに失敗しました: ${msg}`,
+      kbRevUnknownError: "不明なエラー",
+      kbJustNow: "たった今",
+      kbMinutesAgo: (n) => `${n}分前`,
+      kbHoursAgo: (n) => `${n}時間前`,
+      kbDaysAgo: (n) => `${n}日前`,
+      kbCertsTitle: "証明書一覧",
+      kbCertsLoading: "証明書を検査中...",
+      kbCertsEmpty: "有効な keybox ファイルが見つかりません。",
+      kbCertsErrPrefix: (msg) => `証明書の検査に失敗しました: ${msg}`,
+      kbInspectFileFailed: "ファイルの検査に失敗しました",
+      kbNoKeysFound: "鍵が見つかりません",
+      kbDeviceId: (id) => `DeviceID: ${id || "-"}`,
+      kbLeafSubject: "リーフ Subject",
+      kbSerial: "シリアル",
+      kbChainExpiry: "チェーン有効期限",
+      kbExpired: (d) => `${d}（期限切れ）`,
+      kbDaysLeft: (d, n) => `${d}（残り${n}日）`,
+      kbNotYetValid: "まだ有効期間前",
+      kbChainSummary: (n) => `証明書チェーン（${n} 件）`,
+      kbCertIssuer: "発行者",
+      kbCertValid: "有効期間",
       badgeCustomFull: (mfr) => `カスタム: ${mfr || "純正"} + フック`,
       badgeCustomStealth: (mfr) => `カスタム: ${mfr || "純正"} 強制`,
       badgeCustomKeep: (rkp) => `カスタム: ${rkp || "keybox"} 維持`,
@@ -316,8 +456,6 @@
         debug: ["デバッグログ記録", "プロセス名と判定結果を /data/adb/rkp_scope/companion.log に記録します。"],
       },
       kvLabels: {
-        provider: "プロバイダ",
-        rkp_mfr: "RKP map[3]",
         stock_mfr: "純正メーカー",
         stock_attest: "純正 Attest 値",
         prop_mfr: "現在 ro.product.manufacturer",
@@ -336,6 +474,21 @@
     debug: "0",
   };
 
+  const DEFAULT_STRONGBOX = {
+    omk: "0",
+    omk_reason: "provider",
+    present: "0",
+    kind: "none",
+    rkp_mfr: "",
+    backup: "0",
+  };
+
+  const PROVIDER_LABELS = {
+    omk: "Oh My Keymint",
+    tricky_store: "TrickyStore",
+    teesim: "TEESimulator",
+  };
+
   const state = {
     lang: navigator.language && navigator.language.toLowerCase().startsWith("ja") ? "ja" : "en",
     modDir: "/data/adb/modules/rkp_scope",
@@ -344,8 +497,14 @@
     search: "",
     renderLimit: 80,
     multiSelect: false,
-    modeBusy: false,
-    batchBusy: false,
+    mutating: false,
+    keyboxInfoLoading: false,
+    keyboxInfoErr: "",
+    keyboxInfo: null,
+    keyboxInfoSeq: 0,
+    revocationPending: false,
+    revocationSeq: 0,
+    revocation: null,
     refreshPromise: null,
     queuedRefresh: null,
     packagesLoading: false,
@@ -356,6 +515,8 @@
       modprop: {},
       runtime: {},
       conf: Object.assign({}, DEFAULT_CONF),
+      keybox: { rkp_status: "none", live_rkp_mfr: "" },
+      strongbox: Object.assign({}, DEFAULT_STRONGBOX),
       props: {},
       scopeMode: "none",
       omkMfr: "",
@@ -370,6 +531,7 @@
       statusLog: "",
     },
     companionLog: null,
+    companionLogSeq: 0,
     packages: [],
     cbSeq: 0,
   };
@@ -499,6 +661,8 @@
       modprop: parseKvLines(sec.MODPROP),
       runtime: parseKvLines(sec.STATE),
       conf: Object.assign({}, DEFAULT_CONF, parseKvLines(sec.CONF)),
+      keybox: Object.assign({ rkp_status: "none", live_rkp_mfr: "" }, parseKvLines(sec.KEYBOX)),
+      strongbox: Object.assign({}, DEFAULT_STRONGBOX, parseKvLines(sec.STRONGBOX)),
       props: parseKvLines(sec.PROPS),
       scopeMode: "none",
       omkMfr: "",
@@ -801,6 +965,8 @@
   function renderBatchRestartBanner() {
     const strings = t();
     const banner = document.getElementById("batch-restart-banner");
+    const btn = document.getElementById("btn-batch-restart");
+    btn.disabled = state.mutating;
     const count = state.pendingRestartPkgs.length;
     if (count === 0 || state.multiSelect) {
       banner.classList.add("hidden");
@@ -809,9 +975,7 @@
     banner.classList.remove("hidden");
     document.getElementById("batch-restart-title").textContent = strings.batchRestartTitle(count);
     document.getElementById("batch-restart-desc").textContent = strings.batchRestartDesc;
-    const btn = document.getElementById("btn-batch-restart");
     btn.textContent = strings.batchRestartBtn;
-    btn.disabled = state.batchBusy;
   }
 
   function renderBatchControls(filteredOpt) {
@@ -823,13 +987,22 @@
     const batchBtn = document.getElementById("btn-batch-mode");
     batchBtn.textContent = inAppsMulti ? strings.batchDone : strings.batchMode;
     batchBtn.classList.toggle("active", inAppsMulti);
+    batchBtn.disabled = state.mutating;
 
     document.getElementById("batch-bar").classList.toggle("hidden", !inAppsMulti);
     document.getElementById("batch-action-bar").classList.toggle("hidden", !inAppsMulti);
     document.querySelector(".bottom-nav").classList.toggle("hidden", inAppsMulti);
     renderBatchRestartBanner();
 
-    if (!inAppsMulti) return;
+    if (!inAppsMulti) {
+      document.getElementById("btn-batch-default").disabled = true;
+      document.getElementById("btn-batch-stealth").disabled = true;
+      document.getElementById("btn-batch-keep").disabled = true;
+      document.getElementById("btn-select-all").disabled = true;
+      document.getElementById("btn-invert-sel").disabled = true;
+      document.getElementById("btn-clear-sel").disabled = true;
+      return;
+    }
 
     const filtered = filteredOpt || getFilteredPackages();
     let eligible = 0;
@@ -848,13 +1021,13 @@
     stealthBtn.textContent = strings.batchStealth;
     keepBtn.textContent = strings.batchKeep;
 
-    const noneSelected = state.selectedPkgs.size === 0 || state.batchBusy;
+    const noneSelected = state.selectedPkgs.size === 0 || state.mutating;
     defaultBtn.disabled = noneSelected;
     stealthBtn.disabled = noneSelected;
     keepBtn.disabled = noneSelected;
-    document.getElementById("btn-select-all").disabled = state.batchBusy || eligible === 0;
-    document.getElementById("btn-invert-sel").disabled = state.batchBusy || eligible === 0;
-    document.getElementById("btn-clear-sel").disabled = state.batchBusy || state.selectedPkgs.size === 0;
+    document.getElementById("btn-select-all").disabled = state.mutating || eligible === 0;
+    document.getElementById("btn-invert-sel").disabled = state.mutating || eligible === 0;
+    document.getElementById("btn-clear-sel").disabled = state.mutating || state.selectedPkgs.size === 0;
   }
 
   function updateSelectionVisuals() {
@@ -945,7 +1118,7 @@
         card.disabled = info.isLocked;
         card.setAttribute("aria-pressed", isSelected ? "true" : "false");
         card.onclick = () => {
-          if (info.isLocked || state.batchBusy) return;
+          if (info.isLocked || state.mutating) return;
           if (state.selectedPkgs.has(pkgObj.packageName)) state.selectedPkgs.delete(pkgObj.packageName);
           else state.selectedPkgs.add(pkgObj.packageName);
           updateSelectionVisuals();
@@ -1012,6 +1185,23 @@
     moreBtn.classList.toggle("hidden", visible.length >= filtered.length);
   }
 
+  function fillKvGrid(elId, items) {
+    const grid = document.getElementById(elId);
+    grid.textContent = "";
+    for (const [k, v] of items) {
+      const cell = document.createElement("div");
+      cell.className = "kv-item";
+      const keyEl = document.createElement("div");
+      keyEl.className = "kv-key";
+      keyEl.textContent = k;
+      const valEl = document.createElement("div");
+      valEl.className = "kv-val";
+      valEl.textContent = v || "-";
+      cell.append(keyEl, valEl);
+      grid.appendChild(cell);
+    }
+  }
+
   function renderOverview() {
     const strings = t();
     const s = state.snapshot;
@@ -1023,33 +1213,14 @@
     document.getElementById("btn-hot-apply").textContent = strings.hotApply;
     document.getElementById("btn-scan-apps").textContent = strings.scanApps;
 
-    const fillGrid = (elId, items) => {
-      const grid = document.getElementById(elId);
-      grid.textContent = "";
-      for (const [k, v] of items) {
-        const cell = document.createElement("div");
-        cell.className = "kv-item";
-        const keyEl = document.createElement("div");
-        keyEl.className = "kv-key";
-        keyEl.textContent = k;
-        const valEl = document.createElement("div");
-        valEl.className = "kv-val";
-        valEl.textContent = v || "-";
-        cell.append(keyEl, valEl);
-        grid.appendChild(cell);
-      }
-    };
-
-    fillGrid("ov-identity-grid", [
-      [strings.kvLabels.provider, s.runtime.provider || "-"],
-      [strings.kvLabels.rkp_mfr, s.runtime.rkp_mfr || "-"],
+    fillKvGrid("ov-identity-grid", [
       [strings.kvLabels.stock_mfr, s.runtime.stock_mfr || "-"],
       [strings.kvLabels.stock_attest, s.runtime.stock_attest_mfr || "-"],
       [strings.kvLabels.prop_mfr, s.props["ro.product.manufacturer"] || "-"],
       [strings.kvLabels.prop_attest, s.props["ro.product.manufacturer_for_attestation"] || "-"],
     ]);
 
-    fillGrid("ov-scope-grid", [
+    fillKvGrid("ov-scope-grid", [
       [strings.kvLabels.omk_mfr, s.omkMfr || "-"],
       [strings.kvLabels.scope_mode, s.scopeMode],
       [strings.kvLabels.rules_count, String(s.gmsRules.size + s.pixelRules.size)],
@@ -1065,6 +1236,401 @@
     bar.textContent = strings.confDirtyNote;
     bar.classList.toggle("hidden", !dirty);
     document.getElementById("btn-save-conf").classList.toggle("hidden", !dirty);
+  }
+
+  function syncMutatingState() {
+    const busy = state.mutating;
+    const sb = state.snapshot.strongbox;
+    const hasRevTarget = Boolean(state.snapshot.runtime.keybox_path) ||
+      (sb.omk === "1" && sb.present === "1");
+    document.getElementById("refresh-btn").disabled = busy;
+    document.getElementById("btn-hot-apply-top").disabled = busy;
+    document.getElementById("btn-hot-apply").disabled = busy;
+    document.getElementById("btn-hot-apply-kb").disabled = busy;
+    document.getElementById("btn-scan-apps").disabled = busy;
+    document.getElementById("btn-save-conf").disabled = busy;
+    const dbgToggle = document.getElementById("log-debug-toggle");
+    dbgToggle.disabled = busy;
+    if (!busy) {
+      const dbg = state.snapshot.conf.debug === "1";
+      dbgToggle.defaultChecked = dbg;
+      dbgToggle.checked = dbg;
+    }
+    document.getElementById("btn-reset-conf").disabled = busy;
+    document.getElementById("btn-reset-lists").disabled = busy;
+    document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
+      el.disabled = busy;
+    });
+    document.getElementById("btn-sb-generate").disabled = busy;
+    document.getElementById("btn-sb-remove").disabled = busy || sb.present !== "1";
+    document.getElementById("btn-sb-restore").disabled = busy || sb.backup !== "1";
+    document.getElementById("btn-check-revocation").disabled = busy || !hasRevTarget;
+    document.getElementById("btn-clear-log").disabled = busy;
+    const activePkg = state.activePkg;
+    const activeLocked = Boolean(activePkg && LOCKED_PROCESSES.has(activePkg.packageName));
+    const activeRestartHidden = !activePkg || isRestartProtected(activePkg.packageName);
+    document.querySelectorAll("#sheet-options .mode-opt").forEach((btn) => {
+      btn.disabled = busy || (activeLocked && btn.dataset.mode !== "default");
+    });
+    document.getElementById("sheet-restart-btn").disabled = busy || activeRestartHidden;
+    renderBatchControls();
+  }
+
+  function formatEpochDate(sec) {
+    if (sec == null || sec === "") return "-";
+    const n = Number(sec);
+    if (!Number.isFinite(n) || n <= 0) return "-";
+    const d = new Date(n * 1000);
+    return Number.isFinite(d.getTime()) ? d.toISOString().slice(0, 10) : "-";
+  }
+
+  function formatRelativeTime(fetchedSec, strings) {
+    const diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(fetchedSec || 0));
+    if (diff < 60) return strings.kbJustNow;
+    if (diff < 3600) return strings.kbMinutesAgo(Math.floor(diff / 60));
+    if (diff < 86400) return strings.kbHoursAgo(Math.floor(diff / 3600));
+    return strings.kbDaysAgo(Math.floor(diff / 86400));
+  }
+
+  function renderKeyboxTab() {
+    const strings = t();
+    const s = state.snapshot;
+    const provSlug = s.runtime.provider || "";
+    const provLabel = PROVIDER_LABELS[provSlug] || provSlug || "-";
+    const kbPath = s.runtime.keybox_path || "-";
+    const appliedRkp = s.runtime.rkp_mfr || "";
+    const liveRkp = s.keybox.live_rkp_mfr || "";
+    const displayRkp = appliedRkp || liveRkp;
+    let rkpText = "-";
+    if (displayRkp) rkpText = displayRkp;
+    else if (s.keybox.rkp_status === "unknown") rkpText = strings.kbRkpUnknown;
+    else if (s.keybox.rkp_status === "non_rkp") rkpText = strings.kbNotRkp;
+
+    document.getElementById("kb-active-title").textContent = strings.kbActiveTitle;
+    fillKvGrid("kb-active-grid", [
+      [strings.kbProviderLabel, provLabel],
+      [strings.kbPathLabel, kbPath],
+      [strings.kbRkpMfrLabel, rkpText],
+    ]);
+
+    const liveMismatch = Boolean(liveRkp) && liveRkp !== appliedRkp;
+    const liveWarnEl = document.getElementById("kb-live-warn");
+    liveWarnEl.classList.toggle("hidden", !liveMismatch);
+    document.getElementById("kb-live-warn-text").textContent = liveMismatch
+      ? strings.kbLiveMismatch(liveRkp, appliedRkp)
+      : "";
+    document.getElementById("btn-hot-apply-kb").textContent = strings.hotApply;
+
+    const revBtn = document.getElementById("btn-check-revocation");
+    revBtn.textContent = strings.kbCheckRevBtn;
+
+    const revBox = document.getElementById("kb-revocation-box");
+    const revStatusEl = document.getElementById("kb-revocation-status");
+    const revUnsupportedEl = document.getElementById("kb-revocation-unsupported");
+    const revMatchesEl = document.getElementById("kb-revocation-matches");
+    const revErrorsEl = document.getElementById("kb-revocation-errors");
+    revUnsupportedEl.textContent = "";
+    revUnsupportedEl.classList.add("hidden");
+    revMatchesEl.textContent = "";
+    revMatchesEl.classList.add("hidden");
+    revErrorsEl.textContent = "";
+    revErrorsEl.classList.add("hidden");
+    revBox.className = "kb-rev-box hidden";
+
+    const renderFileErrors = (errors) => {
+      if (!Array.isArray(errors) || errors.length === 0) return false;
+      revErrorsEl.classList.remove("hidden");
+      for (const entry of errors) {
+        const line = document.createElement("div");
+        const path = entry && entry.path ? String(entry.path) : "";
+        const msg = entry && entry.error ? String(entry.error) : strings.kbRevUnknownError;
+        line.textContent = path ? `${path}: ${msg}` : msg;
+        revErrorsEl.appendChild(line);
+      }
+      return true;
+    };
+
+    if (state.revocationPending) {
+      revBox.className = "kb-rev-box";
+      revStatusEl.textContent = strings.kbCheckingRev;
+    } else if (state.revocation) {
+      if (state.revocation.state === "error") {
+        revBox.className = "kb-rev-box kb-rev-danger";
+        revStatusEl.textContent = strings.kbRevFailed(state.revocation.error);
+        renderFileErrors(state.revocation.errors);
+      } else if (state.revocation.data && state.revocation.data.ok === true) {
+        const rev = state.revocation.data;
+        const rel = Number(rev.fetched) > 0 ? formatRelativeTime(rev.fetched, strings) : "";
+        const matches = Array.isArray(rev.matches) ? rev.matches : [];
+        const errors = Array.isArray(rev.errors) ? rev.errors : [];
+        const checked = Number(rev.checked || 0);
+        const skippedLocal = Number(rev.skipped_local || 0);
+        const unsupported = Number(rev.unsupported || 0);
+
+        if (unsupported > 0) {
+          revUnsupportedEl.textContent = strings.kbRevUnsupported(unsupported);
+          revUnsupportedEl.classList.remove("hidden");
+        }
+        const hasErrors = renderFileErrors(errors);
+
+        if (matches.length > 0) {
+          revBox.className = "kb-rev-box kb-rev-danger";
+          revStatusEl.textContent = strings.kbRevRevokedTitle(rel, matches.length);
+          revMatchesEl.classList.remove("hidden");
+          for (const m of matches) {
+            const line = document.createElement("div");
+            const reason = m.reason ? ` (${m.reason})` : "";
+            const pathPart = m.path ? ` - ${m.path}` : "";
+            line.textContent = `${m.status || "REVOKED"}: ${m.serial || "-"}${reason}${pathPart}`;
+            revMatchesEl.appendChild(line);
+          }
+        } else if (checked === 0 && unsupported === 0 && !hasErrors && skippedLocal > 0) {
+          revBox.className = "kb-rev-box";
+          revStatusEl.textContent = strings.kbRevOnlyLocal;
+        } else if (checked === 0) {
+          revBox.className = "kb-rev-box kb-rev-warn";
+          revStatusEl.textContent = strings.kbRevNoCheckable(skippedLocal);
+        } else {
+          revBox.className = (unsupported > 0 || hasErrors) ? "kb-rev-box kb-rev-warn" : "kb-rev-box kb-rev-ok";
+          revStatusEl.textContent = strings.kbRevNoMatch(rel, checked, skippedLocal);
+        }
+      } else {
+        revBox.className = "kb-rev-box kb-rev-danger";
+        revStatusEl.textContent = strings.kbRevFailed(
+          (state.revocation.data && state.revocation.data.error) || state.revocation.error || strings.kbRevUnknownError
+        );
+        renderFileErrors(state.revocation.data && state.revocation.data.errors);
+      }
+    }
+
+    document.getElementById("kb-certs-title").textContent = strings.kbCertsTitle;
+    const errEl = document.getElementById("kb-certs-error");
+    const listEl = document.getElementById("kb-certs-list");
+    listEl.textContent = "";
+    errEl.classList.toggle("hidden", !state.keyboxInfoErr);
+    if (state.keyboxInfoErr) {
+      errEl.textContent = strings.kbCertsErrPrefix(state.keyboxInfoErr);
+    }
+
+    if (state.keyboxInfoLoading && !state.keyboxInfo && !state.keyboxInfoErr) {
+      const p = document.createElement("p");
+      p.className = "card-desc";
+      p.textContent = strings.kbCertsLoading;
+      listEl.appendChild(p);
+    } else {
+      const files = (!state.keyboxInfoErr && state.keyboxInfo && Array.isArray(state.keyboxInfo.files))
+        ? state.keyboxInfo.files
+        : [];
+      if (files.length === 0 && !state.keyboxInfoErr) {
+        const p = document.createElement("p");
+        p.className = "card-desc";
+        p.textContent = strings.kbCertsEmpty;
+        listEl.appendChild(p);
+      } else {
+        const nowSec = Math.floor(Date.now() / 1000);
+        for (const f of files) {
+          if (!f || typeof f !== "object" || Array.isArray(f)) continue;
+          const block = document.createElement("div");
+          block.className = "kb-file-block";
+          const head = document.createElement("div");
+          head.className = "kb-file-head";
+          head.textContent = f.path || "-";
+          block.appendChild(head);
+
+          if (!f.ok) {
+            const warn = document.createElement("div");
+            warn.className = "warn-box";
+            warn.textContent = f.error || strings.kbInspectFileFailed;
+            block.appendChild(warn);
+            listEl.appendChild(block);
+            continue;
+          }
+
+          const kbBlocks = (Array.isArray(f.keyboxes) && f.keyboxes.length > 0)
+            ? f.keyboxes
+            : [{ device_id: f.device_id, keys: f.keys }];
+
+          for (const kb of kbBlocks) {
+            if (!kb || typeof kb !== "object" || Array.isArray(kb)) continue;
+            const kbEl = document.createElement("div");
+            kbEl.className = "kb-keybox-block";
+            const kbHead = document.createElement("div");
+            kbHead.className = "kb-keybox-head";
+            kbHead.textContent = strings.kbDeviceId(kb.device_id);
+            kbEl.appendChild(kbHead);
+
+            const keys = Array.isArray(kb.keys) ? kb.keys : [];
+            if (keys.length === 0) {
+              const p = document.createElement("p");
+              p.className = "card-desc";
+              p.textContent = strings.kbNoKeysFound;
+              kbEl.appendChild(p);
+              block.appendChild(kbEl);
+              continue;
+            }
+
+            for (const key of keys) {
+              const card = document.createElement("div");
+              card.className = "kb-key-card";
+
+              const khead = document.createElement("div");
+              khead.className = "kb-key-head";
+              const algStrong = document.createElement("strong");
+              algStrong.textContent = String(key.alg || "").toUpperCase();
+
+              const badges = document.createElement("div");
+              badges.className = "kb-key-badges";
+
+              const dateStr = formatEpochDate(key.chain_not_after);
+              const hasNotAfter = dateStr !== "-";
+              const notAfter = hasNotAfter ? Number(key.chain_not_after) : NaN;
+              const hasNotBefore = formatEpochDate(key.chain_not_before) !== "-";
+              const notBefore = hasNotBefore ? Number(key.chain_not_before) : NaN;
+
+              const expPill = document.createElement("span");
+              if (!hasNotAfter) {
+                expPill.className = "pill pill-muted";
+                expPill.textContent = "-";
+              } else {
+                const daysLeft = Math.floor((notAfter - nowSec) / 86400);
+                if (notAfter <= nowSec) {
+                  expPill.className = "pill kb-exp-red";
+                  expPill.textContent = strings.kbExpired(dateStr);
+                } else if (daysLeft <= 3) {
+                  expPill.className = "pill kb-exp-red";
+                  expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
+                } else if (daysLeft <= 7) {
+                  expPill.className = "pill kb-exp-amber";
+                  expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
+                } else {
+                  expPill.className = "pill pill-ok";
+                  expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
+                }
+              }
+              badges.appendChild(expPill);
+
+              if (hasNotBefore && notBefore > nowSec) {
+                const nyv = document.createElement("span");
+                nyv.className = "pill kb-exp-amber";
+                nyv.textContent = strings.kbNotYetValid;
+                badges.appendChild(nyv);
+              }
+              khead.append(algStrong, badges);
+              card.appendChild(khead);
+
+              const certs = Array.isArray(key.certs) ? key.certs : [];
+              const leaf = certs[0] || {};
+              const meta = document.createElement("div");
+              meta.className = "kb-key-meta";
+
+              const subjLine = document.createElement("div");
+              subjLine.textContent = `${strings.kbLeafSubject}: ${leaf.subject || "-"}`;
+              const serLine = document.createElement("div");
+              serLine.className = "kb-key-mono";
+              serLine.textContent = `${strings.kbSerial}: ${leaf.serial || "-"}`;
+              const expLine = document.createElement("div");
+              expLine.className = "kb-key-mono";
+              expLine.textContent = `${strings.kbChainExpiry}: ${dateStr}`;
+              meta.append(subjLine, serLine, expLine);
+              card.appendChild(meta);
+
+              if (certs.length > 0) {
+                const details = document.createElement("details");
+                details.className = "kb-chain-details";
+                const summary = document.createElement("summary");
+                summary.textContent = strings.kbChainSummary(certs.length);
+                details.appendChild(summary);
+
+                const chainList = document.createElement("div");
+                chainList.className = "kb-chain-list";
+                certs.forEach((c, idx) => {
+                  const item = document.createElement("div");
+                  item.className = "kb-cert-item";
+                  const subEl = document.createElement("div");
+                  subEl.className = "kb-cert-sub";
+                  subEl.textContent = `[${idx}] ${c.subject || "-"}`;
+                  const issEl = document.createElement("div");
+                  issEl.className = "kb-cert-line";
+                  issEl.textContent = `${strings.kbCertIssuer}: ${c.issuer || "-"}`;
+                  const cSerEl = document.createElement("div");
+                  cSerEl.className = "kb-cert-line";
+                  cSerEl.textContent = `${strings.kbSerial}: ${c.serial || "-"}`;
+                  const valEl = document.createElement("div");
+                  valEl.className = "kb-cert-line";
+                  valEl.textContent = `${strings.kbCertValid}: ${formatEpochDate(c.not_before)} -> ${formatEpochDate(c.not_after)}`;
+                  item.append(subEl, issEl, cSerEl, valEl);
+                  chainList.appendChild(item);
+                });
+                details.appendChild(chainList);
+                card.appendChild(details);
+              }
+
+              kbEl.appendChild(card);
+            }
+            block.appendChild(kbEl);
+          }
+          listEl.appendChild(block);
+        }
+      }
+    }
+
+    renderStrongBoxCard();
+  }
+
+  function renderStrongBoxCard() {
+    const strings = t();
+    const s = state.snapshot;
+    const sb = s.strongbox;
+    const visible = sb.omk === "1";
+
+    document.getElementById("sb-title").textContent = strings.sbTitle;
+    document.getElementById("sb-desc").textContent = strings.sbDesc;
+    document.getElementById("sb-kind-pill").classList.toggle("hidden", !visible);
+    document.getElementById("sb-gating-note").classList.toggle("hidden", visible);
+    document.getElementById("sb-content").classList.toggle("hidden", !visible);
+    syncMutatingState();
+
+    if (!visible) {
+      let msg = strings.sbGatingDefault;
+      if (sb.omk_reason === "module") msg = strings.sbGatingModule;
+      else if (sb.omk_reason === "dir") msg = strings.sbGatingDir;
+      document.getElementById("sb-gating-note").textContent = msg;
+      return;
+    }
+
+    document.getElementById("sb-status-label").textContent = strings.sbStatusLabel;
+
+    let statusText = strings.sbStatusNone;
+    let pillText = strings.sbPillNone;
+    let pillCls = "pill-muted";
+    if (sb.kind === "local") {
+      statusText = strings.sbStatusLocal;
+      pillText = strings.sbPillLocal;
+      pillCls = "pill-ok";
+    } else if (sb.kind === "rkp") {
+      statusText = strings.sbStatusRkp(sb.rkp_mfr || "-");
+      pillText = strings.sbPillRkp;
+      pillCls = "pill-tonal";
+    } else if (sb.kind === "custom") {
+      statusText = strings.sbStatusCustom;
+      pillText = strings.sbPillCustom;
+      pillCls = "pill-tonal";
+    }
+    document.getElementById("sb-status-text").textContent = statusText;
+    const pillEl = document.getElementById("sb-kind-pill");
+    pillEl.textContent = pillText;
+    pillEl.className = `pill ${pillCls}`;
+
+    const mfrMismatch = sb.kind === "rkp" && Boolean(sb.rkp_mfr) && Boolean(s.runtime.rkp_mfr) && sb.rkp_mfr !== s.runtime.rkp_mfr;
+    const warnEl = document.getElementById("sb-mfr-warn");
+    warnEl.textContent = strings.sbMfrWarn;
+    warnEl.classList.toggle("hidden", !mfrMismatch);
+
+    document.getElementById("btn-sb-generate").textContent = strings.sbGenerateBtn;
+    document.getElementById("btn-sb-remove").textContent = strings.sbRemoveBtn;
+    const restoreBtn = document.getElementById("btn-sb-restore");
+    restoreBtn.textContent = strings.sbRestoreBtn;
+    restoreBtn.classList.toggle("hidden", sb.backup !== "1");
   }
 
   function renderSettingsAndLogs(companionText) {
@@ -1086,7 +1652,11 @@
     const [debugTitle, debugDesc] = strings.confLabels.debug;
     document.getElementById("log-debug-title").textContent = debugTitle;
     document.getElementById("log-debug-desc").textContent = debugDesc;
-    document.getElementById("log-debug-toggle").checked = s.conf.debug === "1";
+    const dbgToggle = document.getElementById("log-debug-toggle");
+    if (!state.mutating) {
+      dbgToggle.defaultChecked = s.conf.debug === "1";
+      dbgToggle.checked = s.conf.debug === "1";
+    }
 
     const list = document.getElementById("cfg-list");
     const edits = new Map();
@@ -1115,12 +1685,20 @@
       input.dataset.confKey = key;
       input.defaultChecked = s.conf[key] === "1";
       input.checked = edits.get(key) ?? input.defaultChecked;
-      input.onchange = updateConfDirtyState;
+      input.disabled = state.mutating;
+      input.onchange = () => {
+        if (state.mutating) {
+          input.checked = !input.checked;
+          return;
+        }
+        updateConfDirtyState();
+      };
 
       row.append(textWrap, input);
       list.appendChild(row);
     }
     updateConfDirtyState();
+    syncMutatingState();
 
     document.getElementById("log-status-hint").textContent = s.conf.debug === "1" ? strings.logHintOn : strings.logHintOff;
     const statusBox = document.getElementById("status-log-box");
@@ -1184,8 +1762,9 @@
     const buildModeButton = (mode, title, desc, secondary) => {
       const btn = document.createElement("button");
       btn.type = "button";
+      btn.dataset.mode = mode;
       btn.className = `mode-opt${secondary ? " mode-opt-secondary" : ""}${info.customMode === mode ? " selected" : ""}`;
-      btn.disabled = state.modeBusy || (info.isLocked && mode !== "default");
+      btn.disabled = state.mutating || (info.isLocked && mode !== "default");
 
       const strong = document.createElement("strong");
       strong.textContent = title;
@@ -1225,7 +1804,9 @@
 
     const restartBtn = document.getElementById("sheet-restart-btn");
     restartBtn.textContent = strings.restartApp;
-    restartBtn.classList.toggle("hidden", isRestartProtected(pkgObj.packageName));
+    const restartHidden = isRestartProtected(pkgObj.packageName);
+    restartBtn.classList.toggle("hidden", restartHidden);
+    restartBtn.disabled = state.mutating || restartHidden;
 
     document.getElementById("sheet-close-btn").textContent = strings.close;
     document.getElementById("sheet-backdrop").classList.remove("hidden");
@@ -1237,11 +1818,11 @@
   }
 
   async function selectPackageMode(pkg, mode, confirmMsg) {
-    if (state.modeBusy) return;
+    if (state.mutating) return;
     const strings = t();
     if (confirmMsg && !window.confirm(confirmMsg)) return;
-    state.modeBusy = true;
-    document.querySelectorAll(".mode-opt").forEach((btn) => { btn.disabled = true; });
+    state.mutating = true;
+    syncMutatingState();
     try {
       if (window.ksu) {
         await execRoot(ctrlCmd(["set-app", pkg, mode]));
@@ -1258,13 +1839,14 @@
     } catch (err) {
       showToast(strings.toastError(err.message));
     } finally {
-      state.modeBusy = false;
+      state.mutating = false;
+      syncMutatingState();
       if (state.activePkg) openSheet(state.activePkg);
     }
   }
 
   async function applyBatchMode(mode) {
-    if (state.batchBusy) return;
+    if (state.mutating) return;
     const strings = t();
     const targets = Array.from(state.selectedPkgs).filter((pkg) => !LOCKED_PROCESSES.has(pkg));
     if (targets.length === 0) return;
@@ -1319,8 +1901,8 @@
       }
     }
 
-    state.batchBusy = true;
-    renderBatchControls();
+    state.mutating = true;
+    syncMutatingState();
     try {
       if (window.ksu) {
         await execRoot(batchCtrlCmd(mode, targets));
@@ -1343,8 +1925,8 @@
     } catch (err) {
       showToast(strings.toastError(err.message));
     } finally {
-      state.batchBusy = false;
-      renderBatchControls();
+      state.mutating = false;
+      syncMutatingState();
     }
   }
 
@@ -1382,6 +1964,14 @@
     } catch (err) {
       showToast(strings.toastError(err.message || "clipboard unavailable"));
     }
+  }
+
+  async function readCompanionLog() {
+    if (!window.ksu) return undefined;
+    const seq = ++state.companionLogSeq;
+    const text = await execRoot(ctrlCmd(["read-log"])).catch(() => undefined);
+    if (seq !== state.companionLogSeq) return undefined;
+    return text;
   }
 
   function refreshAll(withLogs, forceRescanPkgs = false) {
@@ -1428,7 +2018,7 @@
               state.pendingRestartPkgs = state.pendingRestartPkgs.filter((pkg) => available.has(pkg) && !isRestartProtected(pkg));
             }
             if (next.withLogs && window.ksu) {
-              compLog = await execRoot(ctrlCmd(["read-log"])).catch(() => undefined);
+              compLog = await readCompanionLog();
             }
           } catch (err) {
             refreshed = false;
@@ -1462,23 +2052,127 @@
     renderFilterChips();
     renderAppsList();
     renderOverview();
+    renderKeyboxTab();
     renderSettingsAndLogs(compLog);
+  }
+
+  async function loadKeyboxInfo(preserveRevocation = false) {
+    const seq = ++state.keyboxInfoSeq;
+    const revSeq = state.revocationSeq;
+    if (!window.ksu) {
+      state.keyboxInfoLoading = false;
+      state.keyboxInfoErr = "";
+      state.keyboxInfo = { files: [], inspect_error: null, revocation: null };
+      if (!preserveRevocation && !state.revocationPending) {
+        state.revocation = null;
+      }
+      renderKeyboxTab();
+      return;
+    }
+    state.keyboxInfoLoading = true;
+    state.keyboxInfoErr = "";
+    renderKeyboxTab();
+    try {
+      const raw = await execRoot(ctrlCmd(["keybox-info"]));
+      if (seq !== state.keyboxInfoSeq) return;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object" || Array.isArray(data)) {
+        throw new Error("Invalid keybox-info response");
+      }
+      if (data.inspect_error || data.ok === false) {
+        state.keyboxInfo = null;
+        state.keyboxInfoErr = data.inspect_error || data.error || t().kbInspectFileFailed;
+      } else {
+        state.keyboxInfo = data;
+        state.keyboxInfoErr = "";
+      }
+      if (!preserveRevocation && revSeq === state.revocationSeq && !state.revocationPending) {
+        state.revocation = data.revocation ? { state: "ok", data: data.revocation } : null;
+      }
+    } catch (err) {
+      if (seq !== state.keyboxInfoSeq) return;
+      state.keyboxInfo = null;
+      if (!preserveRevocation && revSeq === state.revocationSeq && !state.revocationPending) {
+        state.revocation = null;
+      }
+      state.keyboxInfoErr = err.message || String(err);
+    } finally {
+      if (seq === state.keyboxInfoSeq) {
+        state.keyboxInfoLoading = false;
+        renderKeyboxTab();
+      }
+    }
+  }
+
+  async function checkRevocation() {
+    const revSeq = ++state.revocationSeq;
+    state.revocationPending = true;
+    renderKeyboxTab();
+    let finished = false;
+    try {
+      if (window.ksu) {
+        const raw = await execRoot(ctrlCmd(["revocation-check"]));
+        if (revSeq !== state.revocationSeq) return;
+        const data = JSON.parse(raw);
+        if (!data || data.ok !== true) {
+          state.revocation = {
+            state: "error",
+            error: (data && data.error) || t().kbRevUnknownError,
+            errors: data && Array.isArray(data.errors) ? data.errors : [],
+          };
+        } else {
+          state.revocation = { state: "ok", data };
+        }
+      } else {
+        state.revocation = { state: "ok", data: { ok: true, fetched: Math.floor(Date.now() / 1000), checked: 0, skipped_local: 0, unsupported: 0, matches: [], errors: [] } };
+      }
+      finished = true;
+    } catch (err) {
+      if (revSeq !== state.revocationSeq) return;
+      let msg = err.message || String(err);
+      let fileErrors = [];
+      if (err && err.stdout) {
+        try {
+          const parsed = JSON.parse(err.stdout);
+          if (parsed && parsed.error) msg = parsed.error;
+          if (parsed && Array.isArray(parsed.errors)) fileErrors = parsed.errors;
+        } catch (_) {}
+      }
+      state.revocation = { state: "error", error: msg, errors: fileErrors };
+      finished = true;
+    } finally {
+      if (revSeq === state.revocationSeq) {
+        state.revocationPending = false;
+        renderKeyboxTab();
+      }
+    }
+    if (finished) {
+      await loadKeyboxInfo(true);
+    }
   }
 
   function bindMutation(ids, action, prop = "onclick") {
     const buttons = ids.map((id) => document.getElementById(id));
-    const run = async () => {
-      if (buttons.some((btn) => btn.disabled)) return;
-      buttons.forEach((btn) => { btn.disabled = true; });
-      try {
-        await action();
-      } catch (err) {
-        showToast(t().toastError(err.message));
-      } finally {
-        buttons.forEach((btn) => { btn.disabled = false; });
-      }
-    };
-    buttons.forEach((btn) => { btn[prop] = run; });
+    buttons.forEach((btn) => {
+      btn[prop] = async () => {
+        if (state.mutating || buttons.some((b) => b.disabled)) {
+          if (prop === "onchange" && btn.type === "checkbox") {
+            btn.checked = btn.defaultChecked;
+          }
+          return;
+        }
+        state.mutating = true;
+        syncMutatingState();
+        try {
+          await action();
+        } catch (err) {
+          showToast(t().toastError(err.message));
+        } finally {
+          state.mutating = false;
+          syncMutatingState();
+        }
+      };
+    });
   }
 
   function bindEvents() {
@@ -1492,8 +2186,10 @@
         document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b === btn));
         document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${state.tab}`));
         renderBatchControls();
-        if (state.tab === "settings" && window.ksu) {
-          const comp = await execRoot(ctrlCmd(["read-log"])).catch(() => "");
+        if (state.tab === "keybox") {
+          loadKeyboxInfo();
+        } else if (state.tab === "settings" && window.ksu) {
+          const comp = await readCompanionLog();
           renderSettingsAndLogs(comp);
         }
       };
@@ -1504,7 +2200,13 @@
       renderAll();
     };
 
-    document.getElementById("refresh-btn").onclick = () => refreshAll(true, true);
+    document.getElementById("refresh-btn").onclick = async () => {
+      if (state.mutating) return;
+      const revSeq = state.revocationSeq;
+      const revPending = state.revocationPending;
+      await refreshAll(true, true);
+      if (state.tab === "keybox") await loadKeyboxInfo(revPending || revSeq !== state.revocationSeq);
+    };
 
     const searchInput = document.getElementById("app-search");
     const clearBtn = document.getElementById("clear-search");
@@ -1540,7 +2242,7 @@
     };
 
     document.getElementById("btn-batch-mode").onclick = () => {
-      if (state.batchBusy) return;
+      if (state.mutating) return;
       state.multiSelect = !state.multiSelect;
       if (state.multiSelect) {
         closeSheet();
@@ -1551,7 +2253,7 @@
     };
 
     document.getElementById("btn-select-all").onclick = () => {
-      if (state.batchBusy) return;
+      if (state.mutating) return;
       for (const { pkgObj, info } of getFilteredPackages()) {
         if (!info.isLocked) state.selectedPkgs.add(pkgObj.packageName);
       }
@@ -1560,7 +2262,7 @@
     };
 
     document.getElementById("btn-invert-sel").onclick = () => {
-      if (state.batchBusy) return;
+      if (state.mutating) return;
       for (const { pkgObj, info } of getFilteredPackages()) {
         if (info.isLocked) continue;
         if (state.selectedPkgs.has(pkgObj.packageName)) state.selectedPkgs.delete(pkgObj.packageName);
@@ -1571,7 +2273,7 @@
     };
 
     document.getElementById("btn-clear-sel").onclick = () => {
-      if (state.batchBusy) return;
+      if (state.mutating) return;
       state.selectedPkgs.clear();
       updateSelectionVisuals();
       renderBatchControls();
@@ -1582,13 +2284,15 @@
     document.getElementById("btn-batch-keep").onclick = () => applyBatchMode("keep");
 
     document.getElementById("btn-batch-restart").onclick = async () => {
-      if (state.batchBusy || state.pendingRestartPkgs.length === 0) return;
+      if (state.mutating || state.pendingRestartPkgs.length === 0) return;
       const targets = state.pendingRestartPkgs.slice();
-      state.batchBusy = true;
-      renderBatchRestartBanner();
+      const targetSet = new Set(targets);
+      state.mutating = true;
+      syncMutatingState();
       try {
         let stopped = targets.length;
         let skipped = 0;
+        const failed = new Set();
         if (window.ksu) {
           const out = await execRoot(batchRestartCmd(targets));
           const m = out.match(/stopped=(\d+)\s+skipped=(\d+)/);
@@ -1596,15 +2300,27 @@
             stopped = Number(m[1]);
             skipped = Number(m[2]);
           }
+          for (const ln of out.split(/\r?\n/)) {
+            if (ln.startsWith("failed=")) {
+              const pkg = ln.slice(7).trim();
+              if (pkg) failed.add(pkg);
+            }
+          }
         }
-        state.pendingRestartPkgs = [];
+        state.pendingRestartPkgs = state.pendingRestartPkgs.filter(
+          (pkg) => !targetSet.has(pkg) || failed.has(pkg)
+        );
         renderBatchRestartBanner();
-        showToast(t().toastBatchRestarted(stopped, skipped));
+        showToast(
+          failed.size > 0
+            ? t().toastBatchRestartFailed(stopped, skipped, failed.size)
+            : t().toastBatchRestarted(stopped, skipped)
+        );
       } catch (err) {
         showToast(t().toastError(err.message));
       } finally {
-        state.batchBusy = false;
-        renderBatchRestartBanner();
+        state.mutating = false;
+        syncMutatingState();
       }
     };
 
@@ -1636,7 +2352,7 @@
       });
     };
 
-    bindMutation(["btn-hot-apply-top", "btn-hot-apply"], async () => {
+    bindMutation(["btn-hot-apply-top", "btn-hot-apply", "btn-hot-apply-kb"], async () => {
       const panels = document.querySelectorAll(".hot-apply-output");
       clearHotApplyOutput();
       try {
@@ -1646,10 +2362,13 @@
           el.textContent = output;
         });
         await refreshAll(true);
+        await loadKeyboxInfo();
       } catch (err) {
         await showHotApplyError(err);
       }
     });
+
+    bindMutation(["btn-check-revocation"], checkRevocation);
 
     bindMutation(["btn-scan-apps"], async () => {
       if (window.ksu) await execRoot(ctrlCmd(["scan-apps"]));
@@ -1665,10 +2384,9 @@
       try {
         if (window.ksu) {
           await execRoot(ctrlCmd([
-            "set-conf",
-            vals.sync_omk || "1",
-            vals.spoof_vendor || "0",
-            state.snapshot.conf.debug || "0",
+            "patch-conf",
+            `sync_omk=${vals.sync_omk || "1"}`,
+            `spoof_vendor=${vals.spoof_vendor || "0"}`,
           ]));
         }
         Object.assign(state.snapshot.conf, vals);
@@ -1689,17 +2407,17 @@
       try {
         if (window.ksu) {
           await execRoot(ctrlCmd([
-            "set-conf",
-            conf.sync_omk || "1",
-            conf.spoof_vendor || "0",
-            next,
+            "patch-conf",
+            `debug=${next}`,
           ]));
         }
         conf.debug = next;
+        document.getElementById("log-debug-toggle").defaultChecked = next === "1";
         if (await refreshAll(true)) {
           showToast(next === "1" ? t().toastDebugOn : t().toastDebugOff);
         }
       } catch (err) {
+        document.getElementById("log-debug-toggle").checked = conf.debug === "1";
         await showHotApplyError(err);
       }
     }, "onchange");
@@ -1718,6 +2436,40 @@
         await showHotApplyError(err);
       }
     });
+
+    const runSbAction = async (cmdName, confirmMsg, okToast) => {
+      if (!window.confirm(confirmMsg)) return;
+      const outEl = document.getElementById("sb-output");
+      outEl.classList.add("hidden");
+      outEl.textContent = "";
+      try {
+        const output = window.ksu ? (await execRoot(ctrlCmd([cmdName]))).trim() : "";
+        if (output) {
+          outEl.textContent = output;
+          outEl.classList.remove("hidden");
+        }
+        if (await refreshAll(true)) showToast(okToast);
+        await loadKeyboxInfo();
+      } catch (err) {
+        const msg = [err?.stderr, err?.stdout].filter(Boolean).join("\n") || err?.message || String(err);
+        outEl.textContent = msg;
+        outEl.classList.remove("hidden");
+        await refreshAll(true);
+        throw err;
+      }
+    };
+
+    bindMutation(["btn-sb-generate"], () =>
+      runSbAction("sb-generate", t().confirmSbGenerate, t().toastSbGenerated)
+    );
+
+    bindMutation(["btn-sb-remove"], () =>
+      runSbAction("sb-remove", t().confirmSbRemove, t().toastSbRemoved)
+    );
+
+    bindMutation(["btn-sb-restore"], () =>
+      runSbAction("sb-restore", t().confirmSbRestore, t().toastSbRestored)
+    );
 
     bindMutation(["btn-reset-lists"], async () => {
       const strings = t();
@@ -1745,15 +2497,12 @@
       await refreshAll(true);
     };
 
-    document.getElementById("btn-clear-log").onclick = async () => {
-      try {
-        if (window.ksu) await execRoot(ctrlCmd(["clear-log"]));
-        renderSettingsAndLogs("");
-        showToast(t().toastCleared);
-      } catch (err) {
-        showToast(t().toastError(err.message));
-      }
-    };
+    bindMutation(["btn-clear-log"], async () => {
+      if (window.ksu) await execRoot(ctrlCmd(["clear-log"]));
+      state.companionLogSeq++;
+      renderSettingsAndLogs("");
+      showToast(t().toastCleared);
+    });
 
     document.getElementById("sheet-close-btn").onclick = closeSheet;
     document.getElementById("sheet-backdrop").onclick = (ev) => {
@@ -1763,17 +2512,13 @@
       if (ev.key === "Escape" && state.activePkg) closeSheet();
     });
 
-    document.getElementById("sheet-restart-btn").onclick = async () => {
+    bindMutation(["sheet-restart-btn"], async () => {
       if (!state.activePkg) return;
       const pkg = state.activePkg.packageName;
       if (isRestartProtected(pkg)) return;
-      try {
-        if (window.ksu) await execRoot(ctrlCmd(["restart-app", pkg]));
-        showToast(t().toastRestarted(pkg));
-      } catch (err) {
-        showToast(t().toastError(err.message));
-      }
-    };
+      if (window.ksu) await execRoot(ctrlCmd(["restart-app", pkg]));
+      showToast(t().toastRestarted(pkg));
+    });
   }
 
   document.addEventListener("DOMContentLoaded", () => {

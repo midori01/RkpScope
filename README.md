@@ -44,14 +44,17 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   via `DLCLOSE_MODULE_LIBRARY` with no hooks (`android.os.Build` fields are
   only rewritten after a live keybox switch).
 - **Built-in WebUI (KernelSU / APatch / WebUI-X)**: Material You WebUI (`webroot/`)
+  with a 4-tab layout (**Apps**, **Scope**, **Keybox**, **Settings**)
   to search installed apps (by app name, package name, or UID), filter across
   `All`, `Detectors`, `Scope`, `Custom`, `User`, `Google`, and `System` chips,
   manage per-app choices (**Auto (recommended)**, **Force stock OEM**, **Keep
   keybox OEM**, and **Advanced: Stock OEM + SystemProperties hooks**; single or
   batch multi-select with **Auto** / **Force stock** / **Keep keybox** and
-  one-tap **Stop Changed**), adjust `user.conf` settings (OMK sync and vendor
-  override in Settings; immediate Companion debug log switch in Logs),
-  trigger Hot Apply, and copy live logs without editing files manually.
+  one-tap **Stop Changed**), inspect keybox certificates, run manual revocation
+  checks, manage Oh My Keymint's StrongBox keybox, adjust `user.conf` settings
+  (OMK sync and vendor override in Settings; immediate Companion debug log
+  switch in Logs), trigger Hot Apply, and copy live logs without editing files
+  manually.
 
 ## Built-in Default Policy
 
@@ -71,6 +74,56 @@ Per-app choices in the WebUI:
 - **Advanced — Stock OEM + SystemProperties hooks** (`user_full.list`): Also hooks Android's `SystemProperties` in `libandroid_runtime.so` (`__system_property_get`, `__system_property_read_callback`), leaving the module loaded and hooks visible. This covers only `libandroid_runtime.so`; app native code calling libc property APIs directly still observes the global keybox OEM.
 
 > **Note:** Pixel/GMS handling relies on a maintained package list and `com.google.android.apps.pixel.*` prefix matching when generating `scope.rules`; newly introduced Pixel system apps outside that list may need a module update.
+
+## Keybox Tab
+
+- **Active keybox**: Shows the active Keystore provider (`Oh My Keymint`,
+  `TrickyStore`, or `TEESimulator`), `keybox_path`, and detected RKP `map[3]`
+  manufacturer (or whether the file is non-RKP / has no `map[3]` manufacturer).
+- **Certificates & expiry**: Inspects the active keybox (and OMK
+  `keybox_strongbox.xml` when present) via `kbtool.jar`, listing each key's
+  certificate chain (`ecdsa` / `rsa`) with leaf subject, serial, issuer, and
+  validity dates. Chain expiry is the earliest expiry date across all
+  certificates in the chain, shown with days left (amber within 7 days, red
+  within 3 days or when expired, plus a badge if not yet valid).
+- **Check revocation**: Manual only — runs only when you tap **Check
+  revocation** and never at boot or on tab open. Connects over HTTPS to
+  Google's attestation revocation list
+  (`https://android.googleapis.com/attestation/status`) and checks every
+  certificate serial in the active keybox and StrongBox keybox (skipping local
+  `DeviceID="strongbox-local"` chains). The last successful result is cached in
+  `/data/adb/rkp_scope/revocation.last` (keyed by file SHA-256 hashes) and
+  shown until a keybox file changes. It only looks the serials up in Google's
+  public revocation list, so no match does not guarantee that a keybox is
+  unrevoked or valid.
+- **Compatibility**: Keybox certificate features require Android 8.0+ (`kbtool` targets API 26).
+
+### StrongBox Keybox (Oh My Keymint)
+
+- Available only when **Oh My Keymint** is the active provider, its module is
+  enabled (not disabled or marked for removal), and `/data/misc/keystore/omk`
+  exists. **TrickyStore** and **TEESimulator** have no separate StrongBox
+  keybox, so the card displays a note instead.
+- Manages `/data/misc/keystore/omk/keybox_strongbox.xml` with three actions:
+  - **Generate self-signed**: Creates a local self-signed StrongBox keybox on
+    the device (EC P-256 and RSA 2048, three-level chains, valid for 10 years)
+    and backs up the current file to
+    `/data/adb/rkp_scope/keybox_strongbox.xml.bak` (without overwriting an
+    existing backup when regenerating a local chain).
+  - **Remove**: Removes `keybox_strongbox.xml` so StrongBox follows the TEE
+    keybox (backing it up first unless it is a local chain).
+  - **Restore backup**: Restores `keybox_strongbox.xml` from
+    `/data/adb/rkp_scope/keybox_strongbox.xml.bak` when a backup is present.
+    If the current file is a valid custom keybox, the two are swapped, so it
+    becomes the new backup.
+- **Key retirement**: OMK reloads `keybox_strongbox.xml` automatically.
+  Generating, removing, or restoring it causes OMK to retire keys created under
+  the previous StrongBox identity; restoring the backup XML later does not
+  bring those keys back, so apps using StrongBox keys may need to sign in or
+  re-enroll.
+- **Uninstall**: Uninstalling keeps `/data/adb/rkp_scope/keybox_strongbox.xml.bak`
+  (the saved StrongBox keybox) and does not change `keybox_strongbox.xml` in
+  the OMK directory.
 
 ## Applying changes without reboot
 
@@ -133,9 +186,11 @@ services on Google Pixel devices:
     CBOR map decoder.
   - Captures genuine pre-boot stock properties once per boot. Stores the kernel boot ID
     and Zygote's boot manufacturer in `/data/adb/rkp_scope/boot.state`.
-  - Applies global `ro.product.manufacturer` and `ro.product.manufacturer_for_attestation`
-    via `resetprop -n`, and atomically updates OMK `config.toml [device].manufacturer`
-    preserving file ownership (`1017:1017`) and SELinux context.
+  - Atomically updates OMK `config.toml [device].manufacturer` preserving file
+    ownership (`1017:1017`) and SELinux context before applying global
+    `ro.product.manufacturer` and `ro.product.manufacturer_for_attestation` via
+    `resetprop -n`, rolling back the OMK edit on Hot Apply if applying the
+    properties fails.
   - Writes a single runtime snapshot (`/data/adb/rkp_scope/runtime.state`) and
     target scope rules (`/data/adb/rkp_scope/scope.rules`).
 - **Zygisk Companion + Hook (`arm64-v8a.so`)**:
@@ -168,20 +223,25 @@ services on Google Pixel devices:
 
 ## Runtime Files (`/data/adb/rkp_scope/`)
 
-- `runtime.state`: active state snapshot read by the Zygisk companion.
+- `runtime.state`: active state snapshot read by the Zygisk companion and WebUI (includes `keybox_path` pointing to the active keybox XML).
 - `scope.rules`: auto-generated GMS/Pixel package rules refreshed at boot and install from the maintained Pixel list and `com.google.android.apps.pixel.*` packages.
 - `detectors.list`: preset environment/attestation detector package list kept on global RKP by default (synced from the module on boot/install).
 - `user.conf` *(optional)*: `sync_omk=1`, `spoof_vendor=0`, `debug=0` (Settings shows OMK sync and vendor override; the Companion debug log switch is in the Logs card and applies immediately; most users do not need to change these; unknown legacy keys are ignored).
 - `user_full.list` *(optional)*: newline-separated package names for **Stock OEM + SystemProperties hooks** (`libandroid_runtime.so` + Java `Build`; keeps RKP attestation when OMK-routed).
 - `user_stealth.list` *(optional)*: newline-separated package names for **Force stock OEM** (Java `Build` field restore followed by immediate `dlclose`, no hooks; keeps RKP attestation when OMK-routed).
 - `user_keep.list` *(optional)*: newline-separated package names for **Keep keybox OEM** (exempted from automatic stock restoration, no hooks).
+- `keybox_strongbox.xml.bak` *(when created)*: backup of a previous OMK `keybox_strongbox.xml` saved before generating a local StrongBox keybox or removing an existing file.
+- `revocation.last` *(when created)*: cached result of the last successful manual revocation check paired with SHA-256 hashes of the checked keybox files, shown until a keybox changes.
+- `.align.lock`: `flock` lock file serializing boot alignment, Hot Apply, settings updates, and StrongBox actions so runs do not overlap.
 - `companion.log` *(when `debug=1`)*: bounded Zygisk companion decision trace.
 
 ## Build & Test
 
 Supports both **Android NDK** cross-compilation (including GitHub Actions
 `ubuntu-24.04` via `.github/workflows/build.yml`) and on-device **Termux Clang**
-with `lld` + `zip`:
+with `lld` + `zip`. Building `kbtool.jar` requires a **JDK** (`javac`) and
+**`d8`** (on `PATH` or in `$ANDROID_HOME/build-tools`), and the test suite also
+uses `java`, `openssl`, and `python3`:
 
 ```sh
 bash build.sh
@@ -192,10 +252,13 @@ On CI (`ubuntu-24.04`), set `ANDROID_NDK_ROOT` / `ANDROID_NDK_HOME` (or push a
 creation).
 
 The build script executes C++ unit tests (`tests/native_policy_test.cpp`),
-shell DER/CBOR parser tests (`tests/shell_parser_test.sh`), shell syntax checks,
-ABI dependency audits (`DT_NEEDED` limited to `libdl.so`/`libm.so`/`libc.so`),
-and an on-device bionic `dlopen(RTLD_NOW)` smoke test before generating
-`dist/RKP-Scope-<version>.zip` and `dist/RKP-Scope-<version>.zip.sha256`.
+shell DER/CBOR parser tests (`tests/shell_parser_test.sh`), WebUI control
+script tests (`tests/webui_ctrl_test.sh`), `kbtool` tests
+(`tests/kbtool_test.sh`), shell and JS syntax checks, ABI dependency audits
+(`DT_NEEDED` limited to `libdl.so`/`libm.so`/`libc.so`), and an on-device
+bionic `dlopen(RTLD_NOW)` smoke test before generating
+`dist/RKP-Scope-<version>.zip` (including `kbtool.jar`) and
+`dist/RKP-Scope-<version>.zip.sha256`.
 
 ## Credits & Acknowledgements
 

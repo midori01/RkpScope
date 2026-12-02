@@ -119,6 +119,56 @@
         </div>
       </section>
 
+      <!-- Tab: Keybox -->
+      <section id="tab-keybox" class="tab-panel">
+        <div id="kb-active-card" class="card">
+          <h2 id="kb-active-title"></h2>
+          <div id="kb-active-grid" class="kv-grid"></div>
+          <div id="kb-live-warn" class="warn-box kb-live-warn hidden">
+            <span id="kb-live-warn-text" class="kb-live-warn-text"></span>
+            <button id="btn-hot-apply-kb" class="btn-filled-sm" type="button"></button>
+          </div>
+          <div id="kb-revocation-box" class="kb-rev-box hidden">
+            <div id="kb-revocation-status"></div>
+            <div id="kb-revocation-unsupported" class="kb-rev-unsupported hidden"></div>
+            <div id="kb-revocation-matches" class="kb-rev-matches hidden"></div>
+            <div id="kb-revocation-errors" class="kb-rev-errors hidden"></div>
+          </div>
+          <div class="action-row kb-action-row">
+            <button id="btn-check-revocation" class="btn-tonal" type="button"></button>
+          </div>
+          <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
+        </div>
+
+        <div id="kb-certs-card" class="card">
+          <h2 id="kb-certs-title"></h2>
+          <div id="kb-certs-error" class="warn-box hidden"></div>
+          <div id="kb-certs-list" class="kb-certs-list"></div>
+        </div>
+
+        <div id="sb-card" class="card">
+          <div class="card-head-row">
+            <h2 id="sb-title"></h2>
+            <span id="sb-kind-pill" class="pill pill-muted"></span>
+          </div>
+          <p id="sb-desc" class="card-desc"></p>
+          <p id="sb-gating-note" class="card-desc hidden"></p>
+          <div id="sb-content">
+            <div class="kv-item sb-status-box">
+              <div id="sb-status-label" class="kv-key"></div>
+              <div id="sb-status-text" class="kv-val"></div>
+            </div>
+            <div id="sb-mfr-warn" class="warn-box hidden"></div>
+            <div class="action-row">
+              <button id="btn-sb-generate" class="btn-filled" type="button"></button>
+              <button id="btn-sb-restore" class="btn-tonal hidden" type="button"></button>
+              <button id="btn-sb-remove" class="btn-outlined danger-text" type="button"></button>
+            </div>
+            <pre id="sb-output" class="log-pre hidden" aria-live="polite"></pre>
+          </div>
+        </div>
+      </section>
+
       <!-- Tab: Settings & Logs -->
       <section id="tab-settings" class="tab-panel">
         <div class="card">
@@ -174,6 +224,14 @@
           <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
         </svg>
         <span data-i18n="navOverview">Scope</span>
+      </button>
+      <button class="nav-item" data-tab="keybox" type="button">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="7.5" cy="15.5" r="4.5"/>
+          <path d="M21 2l-9.6 9.6"/>
+          <path d="M15.5 7.5l3 3L22 7l-3-3"/>
+        </svg>
+        <span data-i18n="navKeybox">Keybox</span>
       </button>
       <button class="nav-item" data-tab="settings" type="button">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

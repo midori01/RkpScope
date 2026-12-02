@@ -19,7 +19,7 @@ KernelSU / APatch / Magisk + Zygisk 向けの RKP メーカー整合モジュー
 - **検出アプリやパススルー対象へのフックなし**
   環境検出系アプリ、Play Integrity ワーカー（`com.google.android.gms.unstable` / `com.google.android.gms:snet` / `com.google.android.gms:droidguard`）、GMS サブプロセス（`:persistent` を除く `com.google.android.gms:*`）、サンドボックスレンダラ、スコープ内 Play ストアには PLT フックを一切入れず、`DLCLOSE_MODULE_LIBRARY` により即座にアンロードします（`Build` フィールドの書き換えはライブ keybox 切り替え後のみ実行）。
 - **WebUI 内蔵（KernelSU / APatch / WebUI-X 対応）**
-  ファイルを直接編集することなく、Material You 対応の WebUI からアプリ検索（アプリ名・パッケージ名・UID）、7 種別フィルタ、アプリごとの 4 選択（**自動（推奨）** / **純正メーカーを強制** / **keybox のメーカーを維持** / **詳細: 純正 + SystemProperties フック**）および一括複数選択（**自動** / **純正を強制** / **keybox維持** + **変更アプリを停止**）、モジュール設定（OMK 同期・vendor 上書き、`user.conf`）、ログカードでのデバッグログ切り替え、即時適用（Hot Apply）、およびログのコピー・確認を行えます。
+  ファイルを直接編集することなく、**アプリ**・**状態**・**Keybox**・**設定**の 4 タブ構成による Material You 対応 WebUI から、アプリ検索（アプリ名・パッケージ名・UID）、7 種別フィルタ、アプリごとの 4 選択（**自動（推奨）** / **純正メーカーを強制** / **keybox のメーカーを維持** / **詳細: 純正 + SystemProperties フック**）および一括複数選択（**自動** / **純正を強制** / **keybox維持** + **変更アプリを停止**）、keybox 証明書の確認と手動失効チェック、Oh My Keymint の StrongBox keybox 管理、モジュール設定（OMK 同期・vendor 上書き、`user.conf`）、ログカードでのデバッグログ切り替え、即時適用（Hot Apply）、およびログのコピー・確認を行えます。
 
 ## 既定ポリシー
 
@@ -39,6 +39,23 @@ WebUI のアプリ別選択肢:
 - **詳細: 純正 + SystemProperties フック** (`user_full.list`): `libandroid_runtime.so` の `SystemProperties` もフックして純正メーカーを返します。モジュールとフックがメモリに残り、アプリ固有のネイティブコードから libc 経由で直接読み取るプロパティには引き続き keybox のメーカーが見えます。
 
 > **補足:** Pixel / GMS 向けルール（`scope.rules`）は保守されているパッケージ許可リストと `com.google.android.apps.pixel.*` の前方一致に依存しているため、今後追加される新しい Pixel 純正アプリはリスト更新が必要になる場合があります。
+
+## Keybox タブ
+
+- **有効な keybox**: 有効な Keystore プロバイダ（`Oh My Keymint` / `TrickyStore` / `TEESimulator`）、`keybox_path`、および検出された RKP `map[3]` メーカー名（非 RKP やメーカー不明の状態を含む）を表示します。
+- **証明書一覧と有効期限**: `kbtool.jar` により有効な keybox（および OMK の `keybox_strongbox.xml` がある場合も対象）を検査し、各鍵（`ecdsa` / `rsa`）の証明書チェーン（リーフ Subject・シリアル・発行者・有効期間）を表示します。チェーンの有効期限はチェーン内でもっとも早い証明書の期限から算出され、残り日数とともに色分け表示されます（7 日以内で黄、3 日以内または期限切れで赤、有効期間前の証明書には警告バッジを表示）。
+- **失効チェック**: 手動実行専用で、**失効チェック**をタップしたときのみ動作します（ブート時やタブ表示時には通信しません）。HTTPS で Google の構成証明失効リスト（`https://android.googleapis.com/attestation/status`）を取得し、有効な keybox と StrongBox keybox 内の全証明書シリアルを照合します（ローカル生成の `DeviceID="strongbox-local"` チェーンはスキップ）。直近で成功した結果は対象ファイルの SHA-256 ハッシュとともに `/data/adb/rkp_scope/revocation.last` へ保存され、keybox ファイルが変更されるまで表示されます。Google の公開失効リストに対してシリアルを照合するのみであり、一致なしでも keybox が未失効・有効であることを保証するものではありません。
+- **対応環境**: Keybox 証明書関連機能には Android 8.0 以上（`kbtool` は API 26 対応）が必要です。
+
+### StrongBox keybox（Oh My Keymint 専用）
+
+- **Oh My Keymint** が有効なプロバイダとして動作しており、モジュールが有効（無効化・削除予定でない）かつ `/data/misc/keystore/omk` が存在する場合にのみ利用できます。**TrickyStore** と **TEESimulator** には個別の StrongBox keybox がないため、操作ボタンの代わりに案内メッセージが表示されます。
+- `/data/misc/keystore/omk/keybox_strongbox.xml` に対して次の 3 つの操作を行えます。
+  - **自己署名を生成**: 端末上でローカルの自己署名 StrongBox keybox（EC P-256 と RSA 2048、3 階層チェーン、有効期間 10 年）を生成し、既存ファイルを `/data/adb/rkp_scope/keybox_strongbox.xml.bak` へバックアップします（ローカル生成ファイルの上書き時に既存バックアップがある場合は保持）。
+  - **削除**: `keybox_strongbox.xml` を削除し、StrongBox が TEE keybox に追従するように戻します（ローカル生成ファイル以外は削除前にバックアップへ退避）。
+  - **バックアップから復元**: `/data/adb/rkp_scope/keybox_strongbox.xml.bak` がある場合に `keybox_strongbox.xml` を復元します。現在のファイルが有効なカスタム keybox の場合は両者を入れ替え、現在のファイルが新しいバックアップになります。
+- **鍵の失効に関する注意**: OMK は `keybox_strongbox.xml` の変更を自動で再読込します。生成・削除・復元のいずれを行っても、以前の StrongBox ID で作成された鍵は OMK 側で無効化され、後からバックアップ XML を復元してもそれらの鍵は戻りません。StrongBox 鍵を使用するアプリでは再ログインや再登録が必要になる場合があります。
+- **アンインストール時の動作**: アンインストールしても `/data/adb/rkp_scope/keybox_strongbox.xml.bak`（保存済みの StrongBox keybox）は保持され、OMK ディレクトリ内の `keybox_strongbox.xml` は変更されません。
 
 ## 再起動せずに変更を適用する
 
@@ -65,7 +82,7 @@ keybox のメーカーを切り替えた場合、プロバイダ側で旧 keybox
 - **`post-fs-data.sh` / `asn1_rkp.sh`（ブート時同期）**
   - 有効な Keystore プロバイダ（Oh My Keymint / TrickyStore / TEESimulator）を検出し、ITU-T X.690 準拠の ASN.1 DER 構造パーサと RFC 8949 CBOR デコーダを用いて証明書拡張から `map[3]` のメーカー名を取得します。
   - `/data/adb/rkp_scope/boot.state` にカーネルのブート ID と Zygote 起動時のメーカー名を記録します。純正メーカー名はブートごとに一度だけ取得し、再適用（Hot Apply）時の上書きを防ぎます。
-  - `resetprop -n` でグローバルプロパティを更新したうえで、OMK `config.toml` のパーミッション（`0660`）・所有者（`1017:1017`）・SELinux コンテキストを維持したまま `[device].manufacturer` をアトミックに更新し、`/data/adb/rkp_scope/runtime.state` と `scope.rules` を生成します。
+  - `resetprop -n` でグローバルプロパティを更新する前に、OMK `config.toml` のパーミッション（`0660`）・所有者（`1017:1017`）・SELinux コンテキストを維持したまま `[device].manufacturer` をアトミックに更新し（即時適用でプロパティ反映に失敗した場合は OMK の変更をロールバック）、`/data/adb/rkp_scope/runtime.state` と `scope.rules` を生成します。
 - **Zygisk Companion / プロパティフック（`arm64-v8a.so`）**
   - 復元対象プロセスは表示用の `Build.MANUFACTURER` を純正値へ揃え、一般アプリ・`user_*` リストでは OMK ルーティング対象のみ構成証明用の `Build.MANUFACTURER_FOR_ATTESTATION` を RKP 値に維持します（対象外および非 OMK プロバイダでは純正値へ復元）。グローバル値を使うパススルー対象（検出アプリ、`com.google.android.gms.unstable`、`com.google.android.gms:snet`、GMS サブプロセス、`:sandboxed_process`、スコープ内 Play ストア、`user_keep.list`）ではフックを入れずにライブラリをアンロードし、ライブで keybox を切り替えた後に限り `Build` フィールドを現在のグローバル値に揃えます（通常起動時は書き換えません）。
   - GMS Phenotype 対象プロセス（`com.google.android.gms`、`com.google.android.gms:persistent`）はフックありで表示系を純正値へ復元し、構成証明用は OMK 利用時に限り OMK ルーティングに従い（対象内は RKP 維持・対象外は純正復元）、非 OMK プロバイダでは RKP 値を維持します。
@@ -74,24 +91,27 @@ keybox のメーカーを切り替えた場合、プロバイダ側で旧 keybox
 
 ## 設定と出力ファイル（`/data/adb/rkp_scope/`）
 
-- `runtime.state`: Zygisk Companion が参照する実行時スナップショット。
+- `runtime.state`: Zygisk Companion と WebUI が参照する実行時スナップショット（有効な keybox XML を指す `keybox_path` を含む）。
 - `scope.rules`: 起動時およびインストール時に保守リストと `com.google.android.apps.pixel.*` から自動生成される GMS / Pixel 向けルール一覧。
 - `detectors.list`: 既定で RKP メーカーを維持する環境・構成証明検出アプリ一覧（起動・インストール時にモジュールから同期）。
 - `user.conf` *（任意）*: `sync_omk=1`、`spoof_vendor=0`、`debug=0` を指定可能（設定カードに OMK 同期と vendor 上書き、ログカードに即時適用のデバッグログ記録スイッチを配置。通常は変更不要で、旧バージョンの廃止済みキーは無視されます）。
 - `user_full.list` *（任意）*: **詳細: 純正 + SystemProperties フック** を適用するパッケージ一覧（1行1パッケージ、`libandroid_runtime.so`＋Java `Build` 復元。OMK 対象内は RKP 証明維持）。
 - `user_stealth.list` *（任意）*: **純正メーカーを強制**（Java `Build` フィールドのみ書き換えて即座に `dlclose`、フックなし。OMK 対象内は RKP 証明維持）するパッケージ一覧（1行1パッケージ）。
 - `user_keep.list` *（任意）*: **keybox のメーカーを維持**（自動復元から除外、フックなし）するパッケージ一覧（1行1パッケージ）。
+- `keybox_strongbox.xml.bak` *（作成時のみ）*: ローカル StrongBox keybox の生成や既存ファイルの削除前に退避された、以前の OMK `keybox_strongbox.xml` のバックアップ。
+- `revocation.last` *（作成時のみ）*: 直近で成功した手動失効チェックの結果と対象 keybox の SHA-256 ハッシュを保存したキャッシュ（keybox が変更されるまで表示）。
+- `.align.lock`: ブート時の整合処理、即時適用（Hot Apply）、設定変更、および StrongBox 操作の重複実行を防ぐための `flock` ロックファイル。
 - `companion.log` *（`debug=1` 時のみ出力）*: Companion の判定ログ（最大 256 KiB でローテーション）。
 
 ## ビルドとテスト
 
-Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubuntu-24.04` CI を含む）および実機 Termux の Clang + `lld` ビルドの両方に対応しています。
+Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubuntu-24.04` CI を含む）および実機 Termux の Clang + `lld` ビルドの両方に対応しています。`kbtool.jar` のビルドには **JDK**（`javac`）と **`d8`**（`PATH` または `$ANDROID_HOME/build-tools` 配下）が必要で、テストの実行には `java`・`openssl`・`python3` も使用します。
 
 ```sh
 bash build.sh
 ```
 
-実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、シェルの ASN.1 DER / CBOR パーサテスト（`tests/shell_parser_test.sh`）、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
+実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、シェルの ASN.1 DER / CBOR パーサテスト（`tests/shell_parser_test.sh`）、WebUI 制御スクリプトのテスト（`tests/webui_ctrl_test.sh`）、`kbtool` テスト（`tests/kbtool_test.sh`）、シェル・JS の構文チェック、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`kbtool.jar` を含む `dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
 
 ## 謝辞
 

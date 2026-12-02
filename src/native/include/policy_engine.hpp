@@ -575,7 +575,15 @@ inline PolicyDecision evaluate_process(const char *proc_name,
 
     if (!proc_name || proc_name[0] == '\0') return out;
     if (!snap.active || snap.rkp_mfr[0] == '\0' || snap.stock_mfr[0] == '\0') return out;
-    if (strcmp(snap.stock_mfr, snap.rkp_mfr) == 0) return out;
+
+    const char *stock_attest = (snap.stock_attest_mfr[0] != '\0')
+                                   ? snap.stock_attest_mfr
+                                   : snap.stock_mfr;
+    if (strcmp(snap.stock_mfr, snap.rkp_mfr) == 0 &&
+        (strcmp(stock_attest, snap.rkp_mfr) == 0 ||
+         strcmp(stock_attest, "unknown") == 0)) {
+        return out;
+    }
 
     // Never touch DroidGuard / Play Integrity attestation worker processes.
     if (match_exact_proc(proc_name, "com.google.android.gms.unstable") ||
@@ -584,15 +592,15 @@ inline PolicyDecision evaluate_process(const char *proc_name,
         return out;
     }
 
-    const char *stock_attest = (snap.stock_attest_mfr[0] != '\0')
-                                   ? snap.stock_attest_mfr
-                                   : snap.stock_mfr;
-
     auto set_restore = [&](InterceptMode mode, bool restore_attest) {
+        const bool need_attest = restore_attest && strcmp(stock_attest, snap.rkp_mfr) != 0;
+        if (strcmp(snap.stock_mfr, snap.rkp_mfr) == 0 && !need_attest) {
+            return;
+        }
         out.mode = static_cast<uint8_t>(mode);
         out.flags = snap.spoof_vendor ? kFlagOverrideVendor : 0;
         copy_str(out.prop_mfr, sizeof(out.prop_mfr), snap.stock_mfr);
-        if (restore_attest && strcmp(stock_attest, snap.rkp_mfr) != 0) {
+        if (need_attest) {
             copy_str(out.attest_mfr, sizeof(out.attest_mfr), stock_attest);
         } else {
             out.attest_mfr[0] = '\0';

@@ -15,8 +15,14 @@ COMPANION_LOG="$STATE_DIR/companion.log"
 STATUS_LOG="$MODDIR/status.log"
 MODPROP="$MODDIR/module.prop"
 
-OMK_CFG="${RKP_OMK_CFG:-/data/misc/keystore/omk/config.toml}"
-OMK_INJ="${RKP_OMK_INJ:-/data/misc/keystore/omk/injector.toml}"
+OMK_DIR="${RKP_OMK_DIR:-/data/misc/keystore/omk}"
+OMK_MOD_DIR="${RKP_OMK_MOD_DIR:-/data/adb/modules/oh_my_keymint}"
+OMK_CFG="${RKP_OMK_CFG:-$OMK_DIR/config.toml}"
+OMK_INJ="${RKP_OMK_INJ:-$OMK_DIR/injector.toml}"
+SB_KEYBOX="$OMK_DIR/keybox_strongbox.xml"
+SB_BACKUP="$STATE_DIR/keybox_strongbox.xml.bak"
+REVOCATION_LAST="$STATE_DIR/revocation.last"
+KB_JAR="$MODDIR/kbtool.jar"
 TS_TARGET="${RKP_TS_TARGET:-/data/adb/tricky_store/target.txt}"
 TEE_TARGET="${RKP_TEE_TARGET:-/data/adb/teesim/target.txt}"
 
@@ -38,10 +44,11 @@ write_file_atomic() {
   dest="$1"
   body="$2"
   mode="${3:-0644}"
+  [ -d "$dest" ] && return 1
   tmp="${dest}.tmp.$$"
   if printf '%s' "$body" > "$tmp" 2>/dev/null; then
     chmod "$mode" "$tmp" 2>/dev/null || true
-    mv -f "$tmp" "$dest"
+    mv -f "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
   else
     rm -f "$tmp"
     return 1
@@ -327,7 +334,7 @@ emit_provider_scope() {
   printf 'scope_mode=none\n'
 }
 
-read_conf_summary() {
+load_conf_vars() {
   sync_omk=1
   spoof_vendor=0
   debug=0
@@ -341,13 +348,640 @@ read_conf_summary() {
       esac
     done < "$CONF_FILE"
   fi
+}
+
+read_conf_summary() {
+  load_conf_vars
   printf 'sync_omk=%s\nspoof_vendor=%s\ndebug=%s\n' \
     "$sync_omk" "$spoof_vendor" "$debug"
 }
 
+read_state_field() {
+  [ -r "$STATE_FILE" ] || return 0
+  run_awk -v k="$1" -F'=' '$1 == k { print substr($0, index($0, "=") + 1); exit }' "$STATE_FILE" 2>/dev/null | tr -d '\r'
+}
+
+json_escape() {
+  printf '%s' "$1" | run_awk '
+    BEGIN {
+      ORS = ""
+      for (i = 1; i < 32; i++) {
+        ctrl[sprintf("%c", i)] = sprintf("\\u%04x", i)
+      }
+      ctrl[sprintf("%c", 8)] = "\\b"
+      ctrl[sprintf("%c", 9)] = "\\t"
+      ctrl[sprintf("%c", 10)] = "\\n"
+      ctrl[sprintf("%c", 12)] = "\\f"
+      ctrl[sprintf("%c", 13)] = "\\r"
+    }
+    {
+      if (NR > 1) printf "\\n"
+      for (i = 1; i <= length($0); i++) {
+        c = substr($0, i, 1)
+        if (c == "\\") printf "\\\\"
+        else if (c == "\"") printf "\\\""
+        else if (c in ctrl) printf "%s", ctrl[c]
+        else printf "%s", c
+      }
+    }
+  '
+}
+
+file_sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" 2>/dev/null | run_awk '{ print $1; exit }'
+  elif [ -x /system/bin/sha256sum ]; then
+    /system/bin/sha256sum "$1" 2>/dev/null | run_awk '{ print $1; exit }'
+  elif [ -n "${BUSYBOX_BIN:-}" ]; then
+    "$BUSYBOX_BIN" sha256sum "$1" 2>/dev/null | run_awk '{ print $1; exit }'
+  else
+    return 1
+  fi
+}
+
+collect_keybox_targets() {
+  kb_t1=$(read_state_field "keybox_path")
+  kb_t2=""
+  eval_omk_strongbox_gating
+  if [ "$sb_omk" = "1" ] && [ -f "$SB_KEYBOX" ] && [ "$SB_KEYBOX" != "$kb_t1" ]; then
+    kb_t2="$SB_KEYBOX"
+  fi
+}
+
+build_hashes_json() {
+  out="["
+  sep=""
+  for f in "$@"; do
+    [ -f "$f" ] || return 1
+    h=$(file_sha256 "$f") || return 1
+    [ -n "$h" ] || return 1
+    ep=$(json_escape "$f")
+    out="${out}${sep}{\"path\":\"${ep}\",\"sha256\":\"${h}\"}"
+    sep=","
+  done
+  printf '%s]\n' "$out"
+}
+
+run_kbtool() {
+  if [ -n "${RKP_KBTOOL_CMD:-}" ]; then
+    if [ -x "$RKP_KBTOOL_CMD" ]; then
+      "$RKP_KBTOOL_CMD" "$@" 9>&-
+    else
+      $RKP_KBTOOL_CMD "$@" 9>&-
+    fi
+    return $?
+  fi
+  [ -r "$KB_JAR" ] || { echo "kbtool.jar not found: $KB_JAR" >&2; return 1; }
+  if command -v app_process >/dev/null 2>&1; then
+    kb_app="app_process"
+  elif [ -x /system/bin/app_process ]; then
+    kb_app="/system/bin/app_process"
+  else
+    echo "app_process unavailable" >&2
+    return 1
+  fi
+  timeout_prefix=""
+  if command -v timeout >/dev/null 2>&1; then
+    timeout_prefix="timeout 25"
+  elif [ -x /system/bin/timeout ]; then
+    timeout_prefix="/system/bin/timeout 25"
+  elif [ -n "${BUSYBOX_BIN:-}" ] && "$BUSYBOX_BIN" --list 2>/dev/null | grep -qx timeout; then
+    timeout_prefix="$BUSYBOX_BIN timeout 25"
+  fi
+  (
+    unset LD_PRELOAD LD_LIBRARY_PATH
+    CLASSPATH="$KB_JAR"
+    export CLASSPATH
+    exec $timeout_prefix "$kb_app" /system/bin com.rkpscope.kbtool.Main "$@"
+  ) 9>&-
+}
+
+eval_omk_strongbox_gating() {
+  sb_prov=$(read_state_field "provider")
+  if [ "$sb_prov" != "omk" ]; then
+    sb_omk=0
+    sb_omk_reason="provider"
+  elif [ ! -d "$OMK_MOD_DIR" ] || [ -f "$OMK_MOD_DIR/disable" ] || [ -f "$OMK_MOD_DIR/remove" ]; then
+    sb_omk=0
+    sb_omk_reason="module"
+  elif [ ! -d "$OMK_DIR" ]; then
+    sb_omk=0
+    sb_omk_reason="dir"
+  else
+    sb_omk=1
+    sb_omk_reason="none"
+  fi
+}
+
+apply_omk_file_attrs() {
+  target="$1"
+  context=$(stat -c %C "$OMK_DIR/keybox.xml" 2>/dev/null | tr -d '\r') || context=""
+  case "$context" in
+    ""|\?) context="u:object_r:keystore_data_file:s0" ;;
+  esac
+  chmod 0600 "$target" 2>/dev/null || return 1
+  chown 1017:1017 "$target" 2>/dev/null || return 1
+  chcon "$context" "$target" 2>/dev/null || {
+    probe_ctx=$(stat -c %C "$target" 2>/dev/null | tr -d '\r') || probe_ctx=""
+    case "$probe_ctx" in
+      ""|\?) ;;
+      *) return 1 ;;
+    esac
+  }
+  mode_owner=$(stat -c '%a %u:%g' "$target" 2>/dev/null | tr -d '\r') || return 1
+  [ "$mode_owner" = "600 1017:1017" ] || return 1
+  cur_ctx=$(stat -c %C "$target" 2>/dev/null | tr -d '\r') || cur_ctx=""
+  case "$cur_ctx" in
+    ""|\?) ;;
+    *) [ "$cur_ctx" = "$context" ] || return 1 ;;
+  esac
+  return 0
+}
+
+strip_xml_comments() {
+  [ -r "$1" ] || return 1
+  run_awk '
+    BEGIN { in_comment = 0 }
+    {
+      ln = $0
+      gsub(/\r/, "", ln)
+      out = ""
+      while (length(ln) > 0) {
+        if (in_comment) {
+          end_idx = index(ln, "-->")
+          if (end_idx == 0) {
+            ln = ""
+          } else {
+            ln = substr(ln, end_idx + 3)
+            in_comment = 0
+          }
+        } else {
+          start_idx = index(ln, "<!--")
+          if (start_idx == 0) {
+            out = out ln
+            ln = ""
+          } else {
+            out = out substr(ln, 1, start_idx - 1)
+            ln = substr(ln, start_idx + 4)
+            in_comment = 1
+          }
+        }
+      }
+      if (!in_comment || out != "") print out
+    }
+  ' "$1"
+}
+
+is_strongbox_local_xml() {
+  [ -r "$1" ] || return 1
+  strip_xml_comments "$1" | run_awk '
+    function find_attr(s, target,   rest, tok, eq, name, val) {
+      rest = s
+      while (match(rest, /[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*("[^"]*"|\047[^\047]*\047)/)) {
+        tok = substr(rest, RSTART, RLENGTH)
+        eq = index(tok, "=")
+        name = substr(tok, 1, eq - 1)
+        sub(/[ \t]+$/, "", name)
+        val = substr(tok, eq + 1)
+        sub(/^[ \t]+/, "", val)
+        val = substr(val, 2, length(val) - 2)
+        if (name == target) return val
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      return ""
+    }
+    BEGIN { in_tag = ""; q = ""; tag = ""; kb_open = 0; kb_dev = ""; kb_has_key = 0; n_kb = 0; bad = 0 }
+    {
+      ln = $0
+      n = length(ln)
+      for (i = 1; i <= n; i++) {
+        c = substr(ln, i, 1)
+        if (in_tag == "") {
+          if (c == "<") {
+            if (substr(ln, i, 7) == "<Keybox") {
+              nxt = substr(ln, i + 7, 1)
+              if (nxt == "" || nxt ~ /[ \t>\/]/) {
+                in_tag = "Keybox"; q = ""; tag = ""; i += 6
+              }
+            } else if (substr(ln, i, 8) == "</Keybox") {
+              nxt = substr(ln, i + 8, 1)
+              if (nxt == "" || nxt ~ /[ \t>]/) {
+                in_tag = "/Keybox"; q = ""; tag = ""; i += 7
+              }
+            } else if (kb_open && substr(ln, i, 4) == "<Key") {
+              nxt = substr(ln, i + 4, 1)
+              if (nxt == "" || nxt ~ /[ \t>\/]/) {
+                in_tag = "Key"; q = ""; tag = ""; i += 3
+              }
+            }
+          }
+        } else if (q != "") {
+          tag = tag c
+          if (c == q) q = ""
+        } else if (in_tag != "/Keybox" && (c == "\"" || c == "\047")) {
+          tag = tag c
+          q = c
+        } else if (c == ">") {
+          if (in_tag == "Keybox") {
+            sub(/[ \t\r\n]+$/, "", tag)
+            if (substr(tag, length(tag), 1) != "/") {
+              if (kb_open) bad = 1
+              kb_open = 1
+              kb_dev = find_attr(tag, "DeviceID")
+              kb_has_key = 0
+            }
+          } else if (in_tag == "/Keybox") {
+            if (kb_open && tag ~ /^[ \t]*$/) {
+              if (kb_has_key) {
+                n_kb++
+                if (kb_dev != "strongbox-local") bad = 1
+              }
+              kb_open = 0; kb_dev = ""; kb_has_key = 0
+            }
+          } else if (in_tag == "Key") {
+            sub(/[ \t\r\n]+$/, "", tag)
+            if (substr(tag, length(tag), 1) != "/") {
+              kb_has_key = 1
+            }
+          }
+          in_tag = ""; tag = ""
+        } else {
+          tag = tag c
+        }
+      }
+      if (in_tag != "") tag = tag " "
+    }
+    END { exit !(in_tag == "" && !kb_open && n_kb > 0 && !bad) }
+  '
+}
+
+is_valid_strongbox_xml() {
+  [ -f "${1:-}" ] && [ -s "$1" ] && [ -r "$1" ] || return 1
+  strip_xml_comments "$1" | run_awk '
+    function find_attr(s, target,   rest, tok, eq, name, val) {
+      rest = s
+      while (match(rest, /[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*("[^"]*"|\047[^\047]*\047)/)) {
+        tok = substr(rest, RSTART, RLENGTH)
+        eq = index(tok, "=")
+        name = substr(tok, 1, eq - 1)
+        sub(/[ \t]+$/, "", name)
+        val = substr(tok, eq + 1)
+        sub(/^[ \t]+/, "", val)
+        val = substr(val, 2, length(val) - 2)
+        if (name == target) return val
+        rest = substr(rest, RSTART + RLENGTH)
+      }
+      return ""
+    }
+    BEGIN { in_tag = ""; q = ""; tag = ""; pem_kind = ""; pem_b64 = 0; pem_err = 0 }
+    {
+      ln = $0
+      n = length(ln)
+      for (i = 1; i <= n; i++) {
+        c = substr(ln, i, 1)
+        if (in_tag == "") {
+          if (c == "<") {
+            if (substr(ln, i, 7) == "<Keybox") {
+              nxt = substr(ln, i + 7, 1)
+              if (nxt == "" || nxt ~ /[ \t>\/]/) {
+                in_tag = "Keybox"; q = ""; tag = ""; i += 6
+              }
+            } else if (substr(ln, i, 4) == "<Key") {
+              nxt = substr(ln, i + 4, 1)
+              if (nxt == "" || nxt ~ /[ \t>\/]/) {
+                in_tag = "Key"; q = ""; tag = ""; i += 3
+              }
+            }
+          }
+        } else if (q != "") {
+          tag = tag c
+          if (c == q) q = ""
+        } else if (c == "\"" || c == "\047") {
+          tag = tag c
+          q = c
+        } else if (c == ">") {
+          sub(/[ \t\r\n]+$/, "", tag)
+          if (substr(tag, length(tag), 1) != "/") {
+            if (in_tag == "Keybox") n_kb++
+            else if (in_tag == "Key") {
+              n_key++
+              if (find_attr(tag, "algorithm") != "") n_key_alg++
+            }
+          }
+          in_tag = ""; tag = ""
+        } else {
+          tag = tag c
+        }
+      }
+      if (in_tag != "") tag = tag " "
+      tmp = ln; n_aa += gsub(/<AndroidAttestation([ \t>]|$)/, "&", tmp)
+      tmp = ln; n_aa_end += gsub(/<\/AndroidAttestation[ \t]*>/, "&", tmp)
+      tmp = ln; n_kb_end += gsub(/<\/Keybox[ \t]*>/, "&", tmp)
+      tmp = ln; n_key_end += gsub(/<\/Key[ \t]*>/, "&", tmp)
+      rest = ln
+      while (!pem_err && match(rest, /-----(BEGIN|END) (CERTIFICATE|(EC |RSA )?PRIVATE KEY)-----/)) {
+        pre = substr(rest, 1, RSTART - 1)
+        tok = substr(rest, RSTART, RLENGTH)
+        rest = substr(rest, RSTART + RLENGTH)
+        if (substr(tok, 1, 11) == "-----BEGIN ") {
+          if (pem_kind != "") { pem_err = 1; break }
+          pem_kind = substr(tok, 12, length(tok) - 16)
+          pem_b64 = 0
+          if (pem_kind == "CERTIFICATE") n_cert_b++
+          else n_priv_b++
+        } else {
+          end_kind = substr(tok, 10, length(tok) - 14)
+          if (pem_kind != end_kind) { pem_err = 1; break }
+          gsub(/[ \t]/, "", pre)
+          if (pre != "") {
+            if (pre ~ /^[A-Za-z0-9+\/=]+$/) pem_b64 = 1
+            else { pem_err = 1; break }
+          }
+          if (!pem_b64) { pem_err = 1; break }
+          if (end_kind == "CERTIFICATE") n_cert_e++
+          else n_priv_e++
+          pem_kind = ""
+          pem_b64 = 0
+        }
+      }
+      if (!pem_err && pem_kind != "") {
+        gsub(/[ \t]/, "", rest)
+        if (rest != "") {
+          if (rest ~ /^[A-Za-z0-9+\/=]+$/) pem_b64 = 1
+          else pem_err = 1
+        }
+      }
+    }
+    END {
+      exit !(in_tag == "" &&
+             pem_kind == "" && !pem_err &&
+             n_kb >= 1 && n_kb == n_kb_end &&
+             n_key >= 1 && n_key == n_key_end && n_key_alg >= 1 &&
+             n_cert_b >= 1 && n_cert_b == n_cert_e &&
+             n_priv_b >= 1 && n_priv_b == n_priv_e &&
+             (n_aa == 0 || n_aa == n_aa_end))
+    }
+  ' || return 1
+
+  kb_insp=$(run_kbtool inspect "$1" 2>/dev/null) || return 1
+  printf '%s\n' "$kb_insp" | (
+    RKP_INSPECT_TARGET="$1"
+    export RKP_INSPECT_TARGET
+    run_awk '
+      function skip_ws(   ch) {
+        while (pos <= slen) {
+          ch = substr(s, pos, 1)
+          if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") pos++
+          else break
+        }
+      }
+      function hex_val(c,   idx) {
+        idx = index("0123456789abcdef", tolower(c))
+        return idx - 1
+      }
+      function parse_str(   out, c, esc, k, hv, cp) {
+        if (pos > slen || substr(s, pos, 1) != "\"") { j_err = 1; return "" }
+        pos++
+        out = ""
+        while (pos <= slen) {
+          c = substr(s, pos, 1)
+          pos++
+          if (c == "\"") return out
+          if (c == "\\") {
+            if (pos > slen) { j_err = 1; return "" }
+            esc = substr(s, pos, 1)
+            pos++
+            if (esc == "\"" || esc == "\\" || esc == "/") out = out esc
+            else if (esc == "b") out = out "\b"
+            else if (esc == "f") out = out "\f"
+            else if (esc == "n") out = out "\n"
+            else if (esc == "r") out = out "\r"
+            else if (esc == "t") out = out "\t"
+            else if (esc == "u") {
+              if (pos + 3 > slen) { j_err = 1; return "" }
+              cp = 0
+              for (k = 0; k < 4; k++) {
+                hv = hex_val(substr(s, pos + k, 1))
+                if (hv < 0) { j_err = 1; return "" }
+                cp = cp * 16 + hv
+              }
+              pos += 4
+              if (cp > 0) out = out sprintf("%c", cp)
+              else { j_err = 1; return "" }
+            } else { j_err = 1; return "" }
+          } else {
+            if (c in ctrl) { j_err = 1; return "" }
+            out = out c
+          }
+        }
+        j_err = 1
+        return ""
+      }
+      function parse_lit() {
+        if (substr(s, pos, 4) == "true") { pos += 4; return "true" }
+        if (substr(s, pos, 5) == "false") { pos += 5; return "false" }
+        if (substr(s, pos, 4) == "null") { pos += 4; return "null" }
+        j_err = 1
+        return ""
+      }
+      function parse_num(   rest) {
+        rest = substr(s, pos)
+        if (match(rest, /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/)) {
+          pos += RLENGTH
+          return
+        }
+        j_err = 1
+      }
+      function skip_val(   c) {
+        skip_ws()
+        if (j_err || pos > slen) { j_err = 1; return }
+        c = substr(s, pos, 1)
+        if (c == "\"") parse_str()
+        else if (c == "{") skip_obj()
+        else if (c == "[") count_arr()
+        else if (c == "t" || c == "f" || c == "n") parse_lit()
+        else if (c == "-" || (c >= "0" && c <= "9")) parse_num()
+        else j_err = 1
+      }
+      function skip_obj(   first, closed) {
+        pos++
+        skip_ws()
+        if (pos <= slen && substr(s, pos, 1) == "}") { pos++; return }
+        first = 1
+        closed = 0
+        while (!j_err && pos <= slen) {
+          if (!first) {
+            if (substr(s, pos, 1) != ",") { j_err = 1; return }
+            pos++
+            skip_ws()
+          }
+          first = 0
+          parse_str()
+          if (j_err) return
+          skip_ws()
+          if (pos > slen || substr(s, pos, 1) != ":") { j_err = 1; return }
+          pos++
+          skip_val()
+          if (j_err) return
+          skip_ws()
+          if (pos <= slen && substr(s, pos, 1) == "}") { pos++; closed = 1; break }
+        }
+        if (!closed) j_err = 1
+      }
+      function count_arr(   cnt, first) {
+        pos++
+        skip_ws()
+        if (pos <= slen && substr(s, pos, 1) == "]") { pos++; return 0 }
+        cnt = 0
+        first = 1
+        while (!j_err && pos <= slen) {
+          if (!first) {
+            if (substr(s, pos, 1) != ",") { j_err = 1; return 0 }
+            pos++
+            skip_ws()
+          }
+          first = 0
+          skip_val()
+          if (j_err) return 0
+          cnt++
+          skip_ws()
+          if (pos <= slen && substr(s, pos, 1) == "]") { pos++; return cnt }
+        }
+        j_err = 1
+        return 0
+      }
+      function parse_file_obj(   first, closed, k, pval, okval, kcnt, lit) {
+        skip_ws()
+        if (pos > slen || substr(s, pos, 1) != "{") { j_err = 1; return }
+        pos++
+        skip_ws()
+        if (pos <= slen && substr(s, pos, 1) == "}") { pos++; return }
+        first = 1
+        closed = 0
+        pval = ""; okval = 0; kcnt = 0
+        while (!j_err && pos <= slen) {
+          if (!first) {
+            if (substr(s, pos, 1) != ",") { j_err = 1; return }
+            pos++
+            skip_ws()
+          }
+          first = 0
+          k = parse_str()
+          if (j_err) return
+          skip_ws()
+          if (pos > slen || substr(s, pos, 1) != ":") { j_err = 1; return }
+          pos++
+          skip_ws()
+          if (k == "path") {
+            pval = parse_str()
+          } else if (k == "ok") {
+            lit = parse_lit()
+            if (lit == "true") okval = 1
+            else if (lit == "false") okval = 0
+            else j_err = 1
+          } else if (k == "keys") {
+            if (pos > slen || substr(s, pos, 1) != "[") { j_err = 1; return }
+            kcnt = count_arr()
+          } else {
+            skip_val()
+          }
+          if (j_err) return
+          skip_ws()
+          if (pos <= slen && substr(s, pos, 1) == "}") { pos++; closed = 1; break }
+        }
+        if (!closed) { j_err = 1; return }
+        if (pval == target && okval == 1 && kcnt >= 1) matched++
+      }
+      function parse_root(   first, closed, k, ffirst, fclosed) {
+        skip_ws()
+        if (pos > slen || substr(s, pos, 1) != "{") { j_err = 1; return }
+        pos++
+        skip_ws()
+        if (pos <= slen && substr(s, pos, 1) == "}") { pos++; j_err = 1; return }
+        first = 1
+        closed = 0
+        while (!j_err && pos <= slen) {
+          if (!first) {
+            if (substr(s, pos, 1) != ",") { j_err = 1; return }
+            pos++
+            skip_ws()
+          }
+          first = 0
+          k = parse_str()
+          if (j_err) return
+          skip_ws()
+          if (pos > slen || substr(s, pos, 1) != ":") { j_err = 1; return }
+          pos++
+          skip_ws()
+          if (k == "files") {
+            if (pos > slen || substr(s, pos, 1) != "[") { j_err = 1; return }
+            pos++
+            skip_ws()
+            if (pos <= slen && substr(s, pos, 1) == "]") {
+              pos++
+            } else {
+              ffirst = 1
+              fclosed = 0
+              while (!j_err && pos <= slen) {
+                if (!ffirst) {
+                  if (substr(s, pos, 1) != ",") { j_err = 1; return }
+                  pos++
+                  skip_ws()
+                }
+                ffirst = 0
+                parse_file_obj()
+                if (j_err) return
+                file_cnt++
+                skip_ws()
+                if (pos <= slen && substr(s, pos, 1) == "]") { pos++; fclosed = 1; break }
+              }
+              if (!fclosed) { j_err = 1; return }
+            }
+          } else {
+            skip_val()
+          }
+          if (j_err) return
+          skip_ws()
+          if (pos <= slen && substr(s, pos, 1) == "}") { pos++; closed = 1; break }
+        }
+        if (!closed) j_err = 1
+      }
+      BEGIN {
+        target = ENVIRON["RKP_INSPECT_TARGET"]
+        for (i = 1; i < 32; i++) ctrl[sprintf("%c", i)] = 1
+      }
+      {
+        gsub(/\r/, "")
+        s = (NR == 1 ? $0 : s "\n" $0)
+      }
+      END {
+        slen = length(s)
+        pos = 1
+        j_err = 0
+        matched = 0
+        file_cnt = 0
+        parse_root()
+        skip_ws()
+        exit !(!j_err && pos == slen + 1 && file_cnt == 1 && matched == 1)
+      }
+    '
+  )
+}
+
+backup_strongbox_xml() {
+  bak_tmp="${SB_BACKUP}.tmp.$$"
+  if ! cp "$SB_KEYBOX" "$bak_tmp" 2>/dev/null; then
+    rm -f "$bak_tmp"
+    return 1
+  fi
+  chmod 0600 "$bak_tmp" 2>/dev/null || { rm -f "$bak_tmp"; return 1; }
+  mv -f "$bak_tmp" "$SB_BACKUP" 2>/dev/null || { rm -f "$bak_tmp"; return 1; }
+  return 0
+}
+
 is_system_critical_restart() {
   case "$1" in
-    com.android.systemui|com.android.phone|com.google.android.gms|com.google.android.gms.*)
+    android|com.android.systemui|com.android.phone|com.google.android.gms|com.google.android.gms.*)
       return 0
       ;;
   esac
@@ -395,13 +1029,127 @@ read_validated_pkgs_file() {
   ' > "$out_file"
 }
 
+apply_conf_change() {
+  conf_action="$1"
+  p_sync="${2:-}"
+  p_vend="${3:-}"
+  p_dbg="${4:-}"
+
+  ensure_state_dir || exit 1
+  rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
+  prev_tmp="$STATE_DIR/.user.conf.prev.$$"
+  err_tmp="$STATE_DIR/.hotapply.err.$$"
+  out_tmp="$STATE_DIR/.hotapply.out.$$"
+  trap '_rc=$?; rm -f "$prev_tmp" "$err_tmp" "$out_tmp"; rkp_lock_release; exit "$_rc"' EXIT
+  trap 'exit 143' HUP INT TERM
+
+  had_prev=0
+  if [ -e "$CONF_FILE" ] || [ -L "$CONF_FILE" ]; then
+    [ -f "$CONF_FILE" ] && [ ! -L "$CONF_FILE" ] || {
+      echo "Refusing non-regular $CONF_FILE" >&2
+      exit 1
+    }
+    cp -p "$CONF_FILE" "$prev_tmp" 2>/dev/null || {
+      echo "Failed to back up $CONF_FILE" >&2
+      exit 1
+    }
+    had_prev=1
+  fi
+
+  conf_body=""
+  case "$conf_action" in
+    set)
+      conf_body="# RKP Scope user configuration
+sync_omk=${p_sync}
+spoof_vendor=${p_vend}
+debug=${p_dbg}
+"
+      write_file_atomic "$CONF_FILE" "$conf_body" 0644 || exit 1
+      ;;
+    patch)
+      load_conf_vars
+      [ -n "$p_sync" ] && sync_omk="$p_sync"
+      [ -n "$p_vend" ] && spoof_vendor="$p_vend"
+      [ -n "$p_dbg" ] && debug="$p_dbg"
+      conf_body="# RKP Scope user configuration
+sync_omk=${sync_omk}
+spoof_vendor=${spoof_vendor}
+debug=${debug}
+"
+      write_file_atomic "$CONF_FILE" "$conf_body" 0644 || exit 1
+      ;;
+    reset)
+      rm -f "$CONF_FILE" 2>/dev/null || { echo "Failed to remove $CONF_FILE" >&2; exit 1; }
+      ;;
+  esac
+
+  rkp_lock_release
+  trap '_rc=$?; rm -f "$prev_tmp" "$err_tmp" "$out_tmp"; exit "$_rc"' EXIT
+
+  if [ -x "$MODDIR/post-fs-data.sh" ]; then
+    ha_rc=0
+    if [ -n "$BUSYBOX_BIN" ]; then
+      "$BUSYBOX_BIN" sh "$MODDIR/post-fs-data.sh" --hot-apply >"$out_tmp" 2>"$err_tmp" || ha_rc=$?
+    else
+      sh "$MODDIR/post-fs-data.sh" --hot-apply >"$out_tmp" 2>"$err_tmp" || ha_rc=$?
+    fi
+    if [ "$ha_rc" -eq 0 ]; then
+      [ -s "$out_tmp" ] && cat "$out_tmp"
+      [ -s "$err_tmp" ] && cat "$err_tmp" >&2
+    else
+      ha_err=""
+      [ -s "$err_tmp" ] && ha_err=$(tr -d '\r' < "$err_tmp" 2>/dev/null || true)
+      if [ -z "$ha_err" ] && [ -s "$out_tmp" ]; then
+        ha_err=$(tr -d '\r' < "$out_tmp" 2>/dev/null || true)
+      fi
+      [ -n "$ha_err" ] || ha_err="Hot Apply failed (exit $ha_rc)"
+
+      if ! rkp_lock_acquire 30; then
+        printf 'Hot Apply failed (could not re-acquire lock to restore settings): %s\n' "$ha_err" >&2
+        exit "$ha_rc"
+      fi
+      trap '_rc=$?; rm -f "$prev_tmp" "$err_tmp" "$out_tmp"; rkp_lock_release; exit "$_rc"' EXIT
+
+      matches_written=0
+      if [ "$conf_action" = "reset" ]; then
+        [ ! -e "$CONF_FILE" ] && [ ! -L "$CONF_FILE" ] && matches_written=1
+      elif [ -f "$CONF_FILE" ] && [ ! -L "$CONF_FILE" ]; then
+        cur_conf=$(cat "$CONF_FILE" 2>/dev/null; printf 'x') || cur_conf=""
+        [ "$cur_conf" = "${conf_body}x" ] && matches_written=1
+      fi
+
+      restored=0
+      if [ "$matches_written" = "1" ]; then
+        if [ "$had_prev" = "1" ]; then
+          if mv -f "$prev_tmp" "$CONF_FILE" 2>/dev/null; then
+            restored=1
+          fi
+        else
+          if rm -f "$CONF_FILE" 2>/dev/null && [ ! -e "$CONF_FILE" ] && [ ! -L "$CONF_FILE" ]; then
+            restored=1
+          fi
+        fi
+      fi
+      rkp_lock_release
+      trap '_rc=$?; rm -f "$prev_tmp" "$err_tmp" "$out_tmp"; exit "$_rc"' EXIT
+
+      if [ "$restored" = "1" ]; then
+        printf 'Settings were not changed: %s\n' "$ha_err" >&2
+      else
+        printf 'Hot Apply failed (settings were modified concurrently or could not be restored): %s\n' "$ha_err" >&2
+      fi
+      exit "$ha_rc"
+    fi
+  fi
+
+  rm -f "$prev_tmp" "$err_tmp" "$out_tmp"
+  trap - EXIT HUP INT TERM
+}
+
 cmd="${1:-}"
 case "$cmd" in
   snapshot)
-    prov=""
-    if [ -r "$STATE_FILE" ]; then
-      prov=$(run_awk -F'=' '$1 == "provider" { print substr($0, index($0, "=") + 1); exit }' "$STATE_FILE" | tr -d '\r')
-    fi
+    prov=$(read_state_field "provider")
     printf '===MODPROP===\n'
     [ -r "$MODPROP" ] && cat "$MODPROP"
     printf '===STATE===\n'
@@ -431,6 +1179,65 @@ case "$cmd" in
     elif [ -r "$DETECTORS_FILE" ]; then
       clean_list_file "$DETECTORS_FILE"
     fi
+    kb_path=$(read_state_field "keybox_path")
+    kb_rkp_mfr=$(read_state_field "rkp_mfr")
+    kb_rkp_status="none"
+    kb_live_mfr=""
+    kb_probe_status="non_rkp"
+    if [ -n "$kb_path" ] && [ -f "$kb_path" ] && [ -r "$kb_path" ]; then
+      kb_res=$(extract_keybox_rkp_mfr "$kb_path" 2>/dev/null || true)
+      case "$kb_res" in
+        RKP:*)
+          kb_cand=$(printf '%s' "${kb_res#RKP:}" | tr -d '\r\n')
+          if [ -n "$kb_cand" ] && is_valid_mfr "$kb_cand"; then
+            kb_probe_status="mfr"
+            kb_live_mfr="$kb_cand"
+          else
+            kb_probe_status="unknown"
+          fi
+          ;;
+      esac
+    fi
+    if [ -n "$kb_rkp_mfr" ]; then
+      kb_rkp_status="mfr"
+    elif [ -n "$kb_path" ]; then
+      kb_rkp_status="$kb_probe_status"
+    fi
+    printf '===KEYBOX===\n'
+    printf 'rkp_status=%s\n' "$kb_rkp_status"
+    printf 'live_rkp_mfr=%s\n' "$kb_live_mfr"
+
+    eval_omk_strongbox_gating
+    sb_present=0
+    sb_kind="none"
+    sb_mfr=""
+    if [ -f "$SB_KEYBOX" ]; then
+      sb_present=1
+      if is_strongbox_local_xml "$SB_KEYBOX"; then
+        sb_kind="local"
+      else
+        sb_res=$(extract_keybox_rkp_mfr "$SB_KEYBOX" 2>/dev/null || true)
+        case "$sb_res" in
+          RKP:*)
+            sb_cand=$(printf '%s' "${sb_res#RKP:}" | tr -d '\r\n')
+            if [ -n "$sb_cand" ]; then
+              sb_kind="rkp"
+              sb_mfr="$sb_cand"
+            else
+              sb_kind="custom"
+            fi
+            ;;
+          *)
+            sb_kind="custom"
+            ;;
+        esac
+      fi
+    fi
+    sb_backup=0
+    [ -f "$SB_BACKUP" ] && sb_backup=1
+    printf '===STRONGBOX===\n'
+    printf 'omk=%s\nomk_reason=%s\npresent=%s\nkind=%s\nrkp_mfr=%s\nbackup=%s\n' \
+      "$sb_omk" "$sb_omk_reason" "$sb_present" "$sb_kind" "$sb_mfr" "$sb_backup"
     ;;
 
   list-pkgs)
@@ -517,7 +1324,8 @@ case "$cmd" in
     ensure_state_dir || exit 1
     batch_tmp="$STATE_DIR/.batch.tmp.$$"
     cleanup_batch() { rm -f "$batch_tmp"; }
-    trap cleanup_batch EXIT HUP INT TERM
+    trap '_rc=$?; cleanup_batch; exit "$_rc"' EXIT
+    trap 'exit 143' HUP INT TERM
 
     if [ "$#" -ge 3 ]; then
       shift 2
@@ -567,31 +1375,28 @@ case "$cmd" in
         *) echo "invalid boolean flag: $v" >&2; exit 2 ;;
       esac
     done
-    ensure_state_dir || exit 1
-    body="# RKP Scope user configuration
-sync_omk=${sync_omk}
-spoof_vendor=${spoof_vendor}
-debug=${debug}
-"
-    write_file_atomic "$CONF_FILE" "$body" 0644 || exit 1
-    if [ -x "$MODDIR/post-fs-data.sh" ]; then
-      if [ -n "$BUSYBOX_BIN" ]; then
-        "$BUSYBOX_BIN" sh "$MODDIR/post-fs-data.sh" --hot-apply
-      else
-        sh "$MODDIR/post-fs-data.sh" --hot-apply
-      fi
-    fi
+    apply_conf_change set "$sync_omk" "$spoof_vendor" "$debug" || exit $?
+    ;;
+
+  patch-conf)
+    shift
+    [ "$#" -ge 1 ] || { echo "usage: $0 patch-conf key=value [...]" >&2; exit 2; }
+    patch_sync_omk=""
+    patch_spoof_vendor=""
+    patch_debug=""
+    for kv in "$@"; do
+      case "$kv" in
+        sync_omk=0|sync_omk=1) patch_sync_omk="${kv#*=}" ;;
+        spoof_vendor=0|spoof_vendor=1) patch_spoof_vendor="${kv#*=}" ;;
+        debug=0|debug=1) patch_debug="${kv#*=}" ;;
+        *) echo "invalid config arg: $kv" >&2; exit 2 ;;
+      esac
+    done
+    apply_conf_change patch "$patch_sync_omk" "$patch_spoof_vendor" "$patch_debug" || exit $?
     ;;
 
   reset-conf)
-    rm -f "$CONF_FILE"
-    if [ -x "$MODDIR/post-fs-data.sh" ]; then
-      if [ -n "$BUSYBOX_BIN" ]; then
-        "$BUSYBOX_BIN" sh "$MODDIR/post-fs-data.sh" --hot-apply
-      else
-        sh "$MODDIR/post-fs-data.sh" --hot-apply
-      fi
-    fi
+    apply_conf_change reset || exit $?
     ;;
 
   reset-lists)
@@ -643,7 +1448,8 @@ debug=${debug}
     ensure_state_dir || exit 1
     batch_tmp="$STATE_DIR/.batch.tmp.$$"
     cleanup_restart() { rm -f "$batch_tmp"; }
-    trap cleanup_restart EXIT HUP INT TERM
+    trap '_rc=$?; cleanup_restart; exit "$_rc"' EXIT
+    trap 'exit 143' HUP INT TERM
 
     if [ "$#" -ge 2 ]; then
       shift 1
@@ -656,6 +1462,7 @@ debug=${debug}
 
     stopped=0
     skipped=0
+    failed_pkgs=""
     while IFS= read -r pkg || [ -n "$pkg" ]; do
       [ -n "$pkg" ] || continue
       if is_restart_protected "$pkg"; then
@@ -664,12 +1471,290 @@ debug=${debug}
       fi
       if "$am_bin" force-stop "$pkg" >/dev/null 2>&1; then
         stopped=$((stopped + 1))
+      else
+        failed_pkgs="${failed_pkgs} ${pkg}"
       fi
     done < "$batch_tmp"
 
     rm -f "$batch_tmp"
     trap - EXIT HUP INT TERM
     printf 'stopped=%d skipped=%d\n' "$stopped" "$skipped"
+    for fpkg in $failed_pkgs; do
+      printf 'failed=%s\n' "$fpkg"
+    done
+    ;;
+
+  keybox-info)
+    collect_keybox_targets
+    t1_before="$kb_t1"
+    t2_before="$kb_t2"
+    set --
+    [ -n "$t1_before" ] && set -- "$t1_before"
+    [ -n "$t2_before" ] && set -- "$@" "$t2_before"
+
+    if [ "$#" -eq 0 ]; then
+      printf '{"files":[],"inspect_error":null,"revocation":null}\n'
+      exit 0
+    fi
+
+    hashes_before=$(build_hashes_json "$@" 2>/dev/null) || hashes_before=""
+
+    err_tmp="/dev/null"
+    if ensure_state_dir 2>/dev/null; then
+      err_tmp="$STATE_DIR/.kb.err.$$"
+      trap '_rc=$?; rm -f "$err_tmp"; exit "$_rc"' EXIT
+      trap 'exit 143' HUP INT TERM
+    fi
+    insp_rc=0
+    insp_out=$(run_kbtool inspect "$@" 2>"$err_tmp") || insp_rc=$?
+    err_msg=""
+    [ "$err_tmp" != "/dev/null" ] && [ -s "$err_tmp" ] && err_msg=$(tr -d '\r' < "$err_tmp" 2>/dev/null || true)
+    [ "$err_tmp" != "/dev/null" ] && rm -f "$err_tmp"
+    trap - EXIT HUP INT TERM
+
+    collect_keybox_targets
+    hashes_after=""
+    if [ "$kb_t1" = "$t1_before" ] && [ "$kb_t2" = "$t2_before" ]; then
+      hashes_after=$(build_hashes_json "$@" 2>/dev/null) || hashes_after=""
+    fi
+
+    rev_json="null"
+    if [ -n "$hashes_before" ] && [ -n "$hashes_after" ] && [ "$hashes_before" = "$hashes_after" ] && [ -r "$REVOCATION_LAST" ]; then
+      cached=$(tr -d '\r\n' < "$REVOCATION_LAST" 2>/dev/null || true)
+      prefix="{\"hashes\":${hashes_after},\"result\":"
+      case "$cached" in
+        "${prefix}"*\})
+          rev_json="${cached#"$prefix"}"
+          rev_json="${rev_json%\}}"
+          ;;
+      esac
+    fi
+
+    insp_clean=$(printf '%s' "$insp_out" | tr -d '\r')
+    if [ "$insp_rc" -eq 0 ] && printf '%s\n' "$insp_clean" | run_awk 'NR == 1 && /^\{.*"files".*\}$/ { ok=1 } NR > 1 { ok=0; exit } END { exit !ok }'; then
+      insp_prefix="${insp_clean%\}}"
+      printf '%s,"inspect_error":null,"revocation":%s}\n' "$insp_prefix" "$rev_json"
+    else
+      [ -n "$err_msg" ] || err_msg="${insp_clean:-kbtool inspect failed}"
+      printf '{"files":[],"inspect_error":"%s","revocation":%s}\n' "$(json_escape "$err_msg")" "$rev_json"
+    fi
+    ;;
+
+  revocation-check)
+    collect_keybox_targets
+    t1_before="$kb_t1"
+    t2_before="$kb_t2"
+    set --
+    [ -n "$t1_before" ] && set -- "$t1_before"
+    [ -n "$t2_before" ] && set -- "$@" "$t2_before"
+
+    if [ "$#" -eq 0 ]; then
+      printf '{"ok":false,"error":"No keybox files found"}\n'
+      exit 1
+    fi
+    if ! hashes_before=$(build_hashes_json "$@" 2>/dev/null); then
+      printf '{"ok":false,"error":"Keybox file unreadable"}\n'
+      exit 1
+    fi
+
+    err_tmp="/dev/null"
+    if ensure_state_dir 2>/dev/null; then
+      err_tmp="$STATE_DIR/.kb.err.$$"
+      trap '_rc=$?; rm -f "$err_tmp"; exit "$_rc"' EXIT
+      trap 'exit 143' HUP INT TERM
+    fi
+    rev_rc=0
+    rev_out=$(run_kbtool revocation "$@" 2>"$err_tmp") || rev_rc=$?
+    err_msg=""
+    [ "$err_tmp" != "/dev/null" ] && [ -s "$err_tmp" ] && err_msg=$(tr -d '\r' < "$err_tmp" 2>/dev/null || true)
+    [ "$err_tmp" != "/dev/null" ] && rm -f "$err_tmp"
+    trap - EXIT HUP INT TERM
+
+    collect_keybox_targets
+    hashes_after=""
+    if [ "$kb_t1" = "$t1_before" ] && [ "$kb_t2" = "$t2_before" ]; then
+      hashes_after=$(build_hashes_json "$@" 2>/dev/null) || hashes_after=""
+    fi
+    if [ -z "$hashes_after" ] || [ "$hashes_after" != "$hashes_before" ]; then
+      printf '{"ok":false,"error":"keybox changed during the check; try again"}\n'
+      exit 1
+    fi
+
+    rev_clean=$(printf '%s' "$rev_out" | tr -d '\r')
+    if [ "$rev_rc" -eq 0 ] && printf '%s\n' "$rev_clean" | run_awk 'NR == 1 && /^\{.*"ok"[ \t]*:[ \t]*true.*\}$/ { ok=1 } NR > 1 { ok=0; exit } END { exit !ok }'; then
+      if ensure_state_dir 2>/dev/null; then
+        write_file_atomic "$REVOCATION_LAST" "{\"hashes\":${hashes_after},\"result\":${rev_clean}}
+" 0600 2>/dev/null || true
+      fi
+      printf '%s\n' "$rev_clean"
+      exit 0
+    fi
+    if printf '%s\n' "$rev_clean" | run_awk 'NR == 1 && /^\{.*\}$/ { ok=1 } NR > 1 { ok=0; exit } END { exit !ok }'; then
+      printf '%s\n' "$rev_clean"
+    else
+      [ -n "$err_msg" ] || err_msg="${rev_clean:-kbtool revocation failed}"
+      printf '{"ok":false,"error":"%s"}\n' "$(json_escape "$err_msg")"
+    fi
+    exit 1
+    ;;
+
+  sb-generate)
+    ensure_state_dir || exit 1
+    rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
+    sb_tmp="$OMK_DIR/keybox_strongbox.xml.rkpscope.tmp.$$"
+    trap '_rc=$?; rm -f "$sb_tmp" "${sb_tmp}.part" "${SB_BACKUP}.tmp.$$"; rkp_lock_release; exit "$_rc"' EXIT
+    trap 'exit 143' HUP INT TERM
+    eval_omk_strongbox_gating
+    if [ "$sb_omk" != "1" ]; then
+      echo "A separate StrongBox keybox is only supported by Oh My Keymint (reason=$sb_omk_reason)" >&2
+      exit 1
+    fi
+    if ! run_kbtool gen-strongbox "$sb_tmp" >/dev/null; then
+      echo "StrongBox keybox generation failed" >&2
+      exit 1
+    fi
+    if [ ! -s "$sb_tmp" ] || ! run_awk '
+      /<NumberOfKeyboxes>1<\/NumberOfKeyboxes>/ { n_kb++ }
+      /<Key algorithm=/ { n_key++ }
+      /-----BEGIN CERTIFICATE-----/ { n_cert++ }
+      /-----BEGIN EC PRIVATE KEY-----/ { n_ec++ }
+      /-----BEGIN RSA PRIVATE KEY-----/ { n_rsa++ }
+      END { exit !(n_kb == 1 && n_key == 2 && n_cert == 6 && n_ec == 1 && n_rsa == 1) }
+    ' "$sb_tmp"; then
+      echo "Generated StrongBox keybox failed validation" >&2
+      exit 1
+    fi
+    if ! apply_omk_file_attrs "$sb_tmp"; then
+      echo "could not set owner/mode/SELinux context" >&2
+      exit 1
+    fi
+    if [ -f "$SB_KEYBOX" ]; then
+      do_backup=0
+      if [ ! -f "$SB_BACKUP" ]; then
+        do_backup=1
+      elif ! is_strongbox_local_xml "$SB_KEYBOX"; then
+        is_valid_strongbox_xml "$SB_KEYBOX" && do_backup=1
+      fi
+      if [ "$do_backup" = "1" ]; then
+        if ! backup_strongbox_xml; then
+          echo "Failed to back up existing StrongBox keybox" >&2
+          exit 1
+        fi
+      fi
+    fi
+    if ! mv -f "$sb_tmp" "$SB_KEYBOX" 2>/dev/null; then
+      echo "Failed to install StrongBox keybox" >&2
+      exit 1
+    fi
+    rkp_lock_release
+    trap - EXIT HUP INT TERM
+    printf 'Generated a local self-signed StrongBox keybox (EC P-256 + RSA 2048). OMK reloads it automatically. Keys previously created in StrongBox are retired, so apps using StrongBox keys may need to sign in or re-enroll.\n'
+    ;;
+
+  sb-remove)
+    ensure_state_dir || exit 1
+    rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
+    trap '_rc=$?; rm -f "${SB_BACKUP}.tmp.$$"; rkp_lock_release; exit "$_rc"' EXIT
+    trap 'exit 143' HUP INT TERM
+    eval_omk_strongbox_gating
+    if [ "$sb_omk" != "1" ]; then
+      echo "A separate StrongBox keybox is only supported by Oh My Keymint (reason=$sb_omk_reason)" >&2
+      exit 1
+    fi
+    if [ -f "$SB_KEYBOX" ]; then
+      do_backup=0
+      if ! is_strongbox_local_xml "$SB_KEYBOX"; then
+        if [ ! -f "$SB_BACKUP" ]; then
+          do_backup=1
+        elif is_valid_strongbox_xml "$SB_KEYBOX"; then
+          do_backup=1
+        fi
+      fi
+      if [ "$do_backup" = "1" ]; then
+        if ! backup_strongbox_xml; then
+          echo "Failed to back up existing StrongBox keybox" >&2
+          exit 1
+        fi
+      fi
+      if ! rm -f "$SB_KEYBOX" 2>/dev/null; then
+        echo "Failed to remove StrongBox keybox" >&2
+        exit 1
+      fi
+    fi
+    rkp_lock_release
+    trap - EXIT HUP INT TERM
+    printf 'Removed keybox_strongbox.xml; StrongBox now follows the TEE keybox. Keys previously created in StrongBox are retired.\n'
+    ;;
+
+  sb-restore)
+    ensure_state_dir || exit 1
+    rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
+    sb_tmp="$OMK_DIR/keybox_strongbox.xml.rkpscope.tmp.$$"
+    bak_tmp="${SB_BACKUP}.tmp.$$"
+    keep_bak=0
+    trap '_rc=$?; rm -f "$sb_tmp"; [ "$keep_bak" = "1" ] || rm -f "$bak_tmp"; rkp_lock_release; exit "$_rc"' EXIT
+    trap 'exit 143' HUP INT TERM
+    eval_omk_strongbox_gating
+    if [ "$sb_omk" != "1" ]; then
+      echo "A separate StrongBox keybox is only supported by Oh My Keymint (reason=$sb_omk_reason)" >&2
+      exit 1
+    fi
+    if [ ! -f "$SB_BACKUP" ]; then
+      echo "No StrongBox keybox backup." >&2
+      exit 1
+    fi
+    if ! cp "$SB_BACKUP" "$sb_tmp" 2>/dev/null; then
+      echo "Failed to stage StrongBox keybox backup" >&2
+      exit 1
+    fi
+    if ! is_valid_strongbox_xml "$sb_tmp"; then
+      echo "Invalid StrongBox keybox backup." >&2
+      exit 1
+    fi
+    if ! apply_omk_file_attrs "$sb_tmp"; then
+      echo "could not set owner/mode/SELinux context" >&2
+      exit 1
+    fi
+    do_swap=0
+    if [ -f "$SB_KEYBOX" ] && ! is_strongbox_local_xml "$SB_KEYBOX"; then
+      if cp "$SB_KEYBOX" "$bak_tmp" 2>/dev/null; then
+        if is_valid_strongbox_xml "$bak_tmp"; then
+          if ! chmod 0600 "$bak_tmp" 2>/dev/null; then
+            echo "Failed to set permissions on StrongBox keybox backup" >&2
+            exit 1
+          fi
+          do_swap=1
+        else
+          rm -f "$bak_tmp"
+        fi
+      elif is_valid_strongbox_xml "$SB_KEYBOX"; then
+        echo "Failed to stage current StrongBox keybox for backup" >&2
+        exit 1
+      fi
+    fi
+    trap '' HUP INT TERM
+    [ "$do_swap" = "1" ] && keep_bak=1
+    if ! mv -f "$sb_tmp" "$SB_KEYBOX" 2>/dev/null; then
+      keep_bak=0
+      echo "Failed to restore StrongBox keybox" >&2
+      exit 1
+    fi
+    if [ "$do_swap" = "1" ]; then
+      if ! mv -f "$bak_tmp" "$SB_BACKUP" 2>/dev/null; then
+        if cp "$bak_tmp" "$sb_tmp" 2>/dev/null && apply_omk_file_attrs "$sb_tmp" 2>/dev/null &&
+          mv -f "$sb_tmp" "$SB_KEYBOX" 2>/dev/null; then
+          keep_bak=0
+          echo "Failed to update StrongBox keybox backup; nothing was changed" >&2
+        else
+          echo "Failed to update StrongBox keybox backup; the previous keybox_strongbox.xml is saved at $bak_tmp" >&2
+        fi
+        exit 1
+      fi
+      keep_bak=0
+    fi
+    rkp_lock_release
+    trap - EXIT HUP INT TERM
+    printf 'Restored keybox_strongbox.xml from backup. OMK reloads it automatically. Keys previously created in StrongBox are retired, so apps using StrongBox keys may need to sign in or re-enroll.\n'
     ;;
 
   read-log)
@@ -683,7 +1768,7 @@ debug=${debug}
     ;;
 
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|read-log|clear-log}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-generate|sb-remove|sb-restore|read-log|clear-log}" >&2
     exit 2
     ;;
 esac

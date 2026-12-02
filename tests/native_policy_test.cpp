@@ -339,6 +339,95 @@ int main() {
     assert(strcmp(overlay.resolve("ro.product.vendor.manufacturer"), "Google") == 0);
     assert(overlay.resolve("ro.product.model") == nullptr);
 
+    // 12. Split-OEM snapshots (stock_mfr == rkp_mfr, differing stock_attest_mfr)
+    RuntimeSnapshot split_snap = snap;
+    rkp_scope::copy_str(split_snap.stock_mfr, sizeof(split_snap.stock_mfr), "Xiaomi");
+
+    PolicyDecision d_split_ord = rkp_scope::evaluate_process("com.midori.supermanager", paths, split_snap);
+    assert(d_split_ord.mode == static_cast<uint8_t>(InterceptMode::BuildFieldsOnly));
+    assert(strcmp(d_split_ord.prop_mfr, "Xiaomi") == 0);
+    assert(strcmp(d_split_ord.attest_mfr, "Google") == 0);
+    overlay.configure(d_split_ord.prop_mfr, d_split_ord.attest_mfr, false);
+    assert(strcmp(overlay.resolve("ro.product.manufacturer"), "Xiaomi") == 0);
+    assert(strcmp(overlay.resolve("ro.product.manufacturer_for_attestation"), "Google") == 0);
+
+    PolicyDecision d_split_pix = rkp_scope::evaluate_process("com.google.android.apps.privacy.wildlife", paths, split_snap);
+    assert(d_split_pix.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_split_pix.prop_mfr, "Xiaomi") == 0);
+    assert(strcmp(d_split_pix.attest_mfr, "Google") == 0);
+
+    const char *const split_keep_attest_procs[] = {
+        "com.google.android.gms",
+        "com.google.android.apps.pixel.subzero",
+        "com.example.inscopeuser",
+    };
+    for (const char *proc : split_keep_attest_procs) {
+        PolicyDecision d = rkp_scope::evaluate_process(proc, paths, split_snap);
+        assert(d.mode == static_cast<uint8_t>(InterceptMode::Unchanged));
+        assert(d.flags == 0);
+        assert(d.prop_mfr[0] == '\0');
+        assert(d.attest_mfr[0] == '\0');
+    }
+
+    RuntimeSnapshot split_vendor_snap = split_snap;
+    split_vendor_snap.spoof_vendor = true;
+    PolicyDecision d_split_gms_v = rkp_scope::evaluate_process("com.google.android.gms", paths, split_vendor_snap);
+    assert(d_split_gms_v.mode == static_cast<uint8_t>(InterceptMode::Unchanged));
+    assert(d_split_gms_v.flags == 0);
+    assert(d_split_gms_v.prop_mfr[0] == '\0');
+    assert(d_split_gms_v.attest_mfr[0] == '\0');
+
+    RuntimeSnapshot equal_snap = split_snap;
+    rkp_scope::copy_str(equal_snap.stock_attest_mfr, sizeof(equal_snap.stock_attest_mfr), "Xiaomi");
+    PolicyDecision d_eq_ord = rkp_scope::evaluate_process("com.midori.supermanager", paths, equal_snap);
+    assert(d_eq_ord.mode == static_cast<uint8_t>(InterceptMode::Unchanged));
+    assert(d_eq_ord.flags == 0);
+    assert(d_eq_ord.prop_mfr[0] == '\0');
+    assert(d_eq_ord.attest_mfr[0] == '\0');
+    assert(rkp_scope::evaluate_process("com.google.android.apps.privacy.wildlife", paths, equal_snap).mode ==
+           static_cast<uint8_t>(InterceptMode::Unchanged));
+
+    equal_snap.stock_attest_mfr[0] = '\0';
+    assert(rkp_scope::evaluate_process("com.midori.supermanager", paths, equal_snap).mode ==
+           static_cast<uint8_t>(InterceptMode::Unchanged));
+
+    // 13. Early Android 14 stock_attest_mfr="unknown": pass-through when stock_mfr == rkp_mfr,
+    // unchanged restoration when stock_mfr != rkp_mfr
+    RuntimeSnapshot google_unknown_snap = snap;
+    rkp_scope::copy_str(google_unknown_snap.rkp_mfr, sizeof(google_unknown_snap.rkp_mfr), "Google");
+    rkp_scope::copy_str(google_unknown_snap.stock_mfr, sizeof(google_unknown_snap.stock_mfr), "Google");
+    rkp_scope::copy_str(google_unknown_snap.stock_attest_mfr, sizeof(google_unknown_snap.stock_attest_mfr), "unknown");
+    const char *const google_unknown_procs[] = {
+        "com.midori.supermanager",
+        "com.google.android.apps.privacy.wildlife",
+        "com.google.android.gms",
+        "com.example.fullonly",
+    };
+    for (const char *proc : google_unknown_procs) {
+        PolicyDecision d = rkp_scope::evaluate_process(proc, paths, google_unknown_snap);
+        assert(d.mode == static_cast<uint8_t>(InterceptMode::Unchanged));
+        assert(d.flags == 0);
+        assert(d.prop_mfr[0] == '\0');
+        assert(d.attest_mfr[0] == '\0');
+    }
+
+    RuntimeSnapshot xiaomi_unknown_snap = snap;
+    rkp_scope::copy_str(xiaomi_unknown_snap.stock_attest_mfr, sizeof(xiaomi_unknown_snap.stock_attest_mfr), "unknown");
+    PolicyDecision d_xm_unk_ord = rkp_scope::evaluate_process("com.midori.supermanager", paths, xiaomi_unknown_snap);
+    assert(d_xm_unk_ord.mode == static_cast<uint8_t>(InterceptMode::BuildFieldsOnly));
+    assert(strcmp(d_xm_unk_ord.prop_mfr, "Google") == 0);
+    assert(strcmp(d_xm_unk_ord.attest_mfr, "unknown") == 0);
+
+    PolicyDecision d_xm_unk_pix = rkp_scope::evaluate_process("com.google.android.apps.privacy.wildlife", paths, xiaomi_unknown_snap);
+    assert(d_xm_unk_pix.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_xm_unk_pix.prop_mfr, "Google") == 0);
+    assert(strcmp(d_xm_unk_pix.attest_mfr, "unknown") == 0);
+
+    PolicyDecision d_xm_unk_gms = rkp_scope::evaluate_process("com.google.android.gms", paths, xiaomi_unknown_snap);
+    assert(d_xm_unk_gms.mode == static_cast<uint8_t>(InterceptMode::RuntimeAndBuild));
+    assert(strcmp(d_xm_unk_gms.prop_mfr, "Google") == 0);
+    assert(d_xm_unk_gms.attest_mfr[0] == '\0');
+
     unlink(p_state);
     unlink(p_state_default);
     unlink(p_rules);

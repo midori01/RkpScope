@@ -74,6 +74,42 @@ jobs:
           fi
           echo "ANDROID_NDK_ROOT=$ndk" >> "$GITHUB_ENV"
 
+      - name: Ensure Android build-tools and Java
+        run: |
+          set -euo pipefail
+          command -v javac >/dev/null
+          command -v java >/dev/null
+          find_d8() {
+            local d8_bin cand
+            d8_bin="$(command -v d8 || true)"
+            if [ -n "$d8_bin" ] && [ -x "$d8_bin" ]; then
+              printf '%s\n' "$d8_bin"
+              return 0
+            fi
+            if [ -n "${ANDROID_HOME:-}" ] && [ -d "$ANDROID_HOME/build-tools" ]; then
+              d8_bin=""
+              while IFS= read -r cand; do
+                if [ -f "$cand" ] && [ -x "$cand" ]; then
+                  d8_bin="$cand"
+                fi
+              done < <(ls -1d "$ANDROID_HOME"/build-tools/*/d8 2>/dev/null | sort -V || true)
+              if [ -n "$d8_bin" ]; then
+                printf '%s\n' "$d8_bin"
+                return 0
+              fi
+            fi
+            return 1
+          }
+          d8_bin="$(find_d8 || true)"
+          if [ -z "$d8_bin" ]; then
+            set +o pipefail
+            yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;35.0.0" >/dev/null
+            [ "${PIPESTATUS[1]}" -eq 0 ]
+            set -o pipefail
+            d8_bin="$(find_d8 || true)"
+            [ -n "$d8_bin" ] && [ -x "$d8_bin" ]
+          fi
+
       - name: Build, test, and package module
         run: bash build.sh
 

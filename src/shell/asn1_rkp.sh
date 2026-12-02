@@ -327,51 +327,153 @@ extract_keybox_rkp_mfr() {
   }
 }
 
-omk_toml_get_mfr() {
-  cfg="$1"
-  [ -r "$cfg" ] || return 1
-  run_awk '
+omk_toml_scan() {
+  scan_mode="$1"
+  scan_cfg="$2"
+  [ -r "$scan_cfg" ] || return 1
+  run_awk -v mode="$scan_mode" '
+    function is_multiline_array(s,   n, i, c, in_dq, in_sq, op, cl) {
+      n = length(s)
+      i = 1
+      while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) i++
+      if (i > n) return 0
+      c = substr(s, i, 1)
+      if (c == "#" || c == "[") return 0
+      in_dq = 0; in_sq = 0
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (in_dq) {
+          if (c == "\\") i++
+          else if (c == "\"") in_dq = 0
+        } else if (in_sq) {
+          if (c == "\047") in_sq = 0
+        } else {
+          if (c == "\"") in_dq = 1
+          else if (c == "\047") in_sq = 1
+          else if (c == "#") return 0
+          else if (c == "=") { i++; break }
+        }
+        i++
+      }
+      if (i > n) return 0
+      while (i <= n && (substr(s, i, 1) == " " || substr(s, i, 1) == "\t")) i++
+      if (i > n || substr(s, i, 1) != "[") return 0
+      op = 0; cl = 0; in_dq = 0; in_sq = 0
+      for (; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (in_dq) {
+          if (c == "\\") i++
+          else if (c == "\"") in_dq = 0
+        } else if (in_sq) {
+          if (c == "\047") in_sq = 0
+        } else {
+          if (c == "\"") in_dq = 1
+          else if (c == "\047") in_sq = 1
+          else if (c == "#") break
+          else if (c == "[") op++
+          else if (c == "]") cl++
+        }
+      }
+      return (op > cl)
+    }
     NR == 1 { sub("^" "\357\273\277", "") }
     { gsub(/\r/, "") }
     /^[ \t]*\[[ \t]*device[ \t]*\][ \t]*(#.*)?$/ { in_dev = 1; next }
     /^[ \t]*\[/ { in_dev = 0 }
-    in_dev && /^[ \t]*manufacturer[ \t]*=/ {
-      val = $0
-      sub(/^[^=]*=[ \t]*/, "", val)
-      q = substr(val, 1, 1)
-      if (q == "\"" || q == "\047") {
-        val = substr(val, 2)
-        qend = index(val, q)
-        if (qend > 0) val = substr(val, 1, qend - 1)
-      } else {
-        sub(/[ \t]*#.*$/, "", val)
-        sub(/[ \t]+$/, "", val)
+    in_dev && (index($0, "\"\"\"") > 0 || index($0, "\047\047\047") > 0 || is_multiline_array($0)) { bad = 1; exit 1 }
+    in_dev && /^[ \t]*(manufacturer|"manufacturer"|\047manufacturer\047)[ \t]*=/ {
+      cnt++
+      if (!found) {
+        val = $0
+        sub(/^[^=]*=[ \t]*/, "", val)
+        q = substr(val, 1, 1)
+        if (q == "\"" || q == "\047") {
+          val = substr(val, 2)
+          qend = index(val, q)
+          if (qend > 0) val = substr(val, 1, qend - 1)
+        } else {
+          sub(/[ \t]*#.*$/, "", val)
+          sub(/[ \t]+$/, "", val)
+        }
+        res = val
+        found = 1
       }
-      print val
-      exit 0
     }
-  ' "$cfg"
+    END {
+      if (bad) exit 1
+      if (mode == "count") print cnt + 0
+      else if (found) print res
+    }
+  ' "$scan_cfg"
+}
+
+omk_toml_get_mfr() {
+  omk_toml_scan get "$1"
+}
+
+omk_toml_mfr_count() {
+  omk_toml_scan count "$1"
 }
 
 # Updates [device].manufacturer in OMK config.toml atomically.
 # Returns: 0 = updated, 2 = already matching, 1 = error.
 omk_toml_set_mfr() {
+  is_valid_mfr "$2" || return 1
+  omk_toml_edit_mfr "$1" "$2" "${3:-1}"
+}
+
+# Returns: 0 = removed, 2 = nothing to remove, 1 = error.
+omk_toml_del_mfr() {
+  omk_toml_edit_mfr "$1" "" 1
+}
+
+omk_preserve_metadata() (
+  metadata=$(stat -c '%u:%g %a' "$1" 2>/dev/null) || return 1
+  chown "${metadata% *}" "$2" 2>/dev/null || true
+  chmod "${metadata##* }" "$2" 2>/dev/null || true
+  staged_metadata=$(stat -c '%u:%g %a' "$2" 2>/dev/null) || return 1
+  [ "$metadata" = "$staged_metadata" ] || return 1
+  [ "$3" = "1" ] || return 0
+
+  context=$(stat -c %C "$1" 2>/dev/null) || context=""
+  case "$context" in
+    ""|\?)
+      chcon "u:object_r:keystore_data_file:s0" "$2" 2>/dev/null || true
+      ;;
+    *)
+      chcon "$context" "$2" 2>/dev/null || true
+      staged_context=$(stat -c %C "$2" 2>/dev/null) || return 1
+      [ "$context" = "$staged_context" ]
+      ;;
+  esac
+)
+
+omk_toml_edit_mfr() {
   cfg="$1"
   new_mfr="$2"
-  preserve_selinux="${3:-1}"
+  preserve_selinux="$3"
   [ -f "$cfg" ] || return 1
-  is_valid_mfr "$new_mfr" || return 1
 
-  cur_mfr=$(omk_toml_get_mfr "$cfg" || true)
-  [ "$cur_mfr" = "$new_mfr" ] && return 2
+  cur_cnt=$(omk_toml_mfr_count "$cfg" 2>/dev/null) || return 1
+  if [ -z "$new_mfr" ]; then
+    want_cnt=0
+    [ "$cur_cnt" = "0" ] && return 2
+  else
+    want_cnt=1
+    [ "$cur_cnt" = "1" ] && [ "$(omk_toml_get_mfr "$cfg" 2>/dev/null)" = "$new_mfr" ] && return 2
+  fi
 
   tmp="${cfg}.rkpscope.tmp.$$"
   if ! run_awk -v target="$new_mfr" -v final_nl="$(tail -c 1 "$cfg" | wc -l)" '
     function emit(line) {
-      printf "%s%s", sep, line
-      sep = "\n"
+      if (last_nr) printf "%s\n", last
+      last = line
+      last_nr = NR
     }
-    BEGIN { replacement = "manufacturer = \"" target "\"" }
+    BEGIN {
+      deleting = target == ""
+      replacement = "manufacturer = \"" target "\""
+    }
     {
       raw = $0
       cr = /\r$/ ? "\r" : ""
@@ -385,14 +487,16 @@ omk_toml_set_mfr() {
       next
     }
     /^[ \t]*\[/ {
-      if (in_dev && !updated) {
+      if (!deleting && in_dev && !updated) {
         emit(replacement device_cr)
         updated = 1
       }
       in_dev = 0
     }
-    in_dev && /^[ \t]*manufacturer[ \t]*=/ && !updated {
-      match(raw, /^[ \t]*manufacturer[ \t]*=[ \t]*/)
+    in_dev && /^[ \t]*(manufacturer|"manufacturer"|\047manufacturer\047)[ \t]*=/ {
+      if (deleting) next
+      if (updated) { emit(raw); next }
+      match(raw, /^[ \t]*(manufacturer|"manufacturer"|\047manufacturer\047)[ \t]*=[ \t]*/)
       prefix = substr(raw, 1, RLENGTH)
       rest = substr(raw, RLENGTH + 1)
       match(rest, /^("([^"\\]|\\.)*"|\047[^\047]*\047|([^#\r]*[^#\r \t])?)/)
@@ -402,32 +506,61 @@ omk_toml_set_mfr() {
     }
     { emit(raw) }
     END {
-      if (in_dev && !updated) {
+      if (!deleting && in_dev && !updated) {
         if (final_nl) {
           emit(replacement device_cr)
         } else {
-          printf "%s", device_cr
+          last = last device_cr
           emit(replacement)
         }
         updated = 1
       }
-      if (!updated) exit 3
-      if (final_nl) printf "\n"
+      if (!deleting && !updated) exit 3
+      if (deleting && !final_nl && last_nr != NR && device_cr == "\r") sub(/\r$/, "", last)
+      printf "%s%s", last, final_nl ? "\n" : ""
     }
   ' "$cfg" > "$tmp"; then
     rm -f "$tmp"
     return 1
   fi
 
-  if [ "$preserve_selinux" = "1" ]; then
-    chmod 0660 "$tmp" 2>/dev/null || true
-    chown 1017:1017 "$tmp" 2>/dev/null || true
-    context=$(stat -c %C "$cfg" 2>/dev/null) || context=""
-    case "$context" in
-      ""|\?) context="u:object_r:keystore_data_file:s0" ;;
-    esac
-    chcon "$context" "$tmp" 2>/dev/null || true
+  tmp_cnt=$(omk_toml_mfr_count "$tmp" 2>/dev/null) || { rm -f "$tmp"; return 1; }
+  if [ "$tmp_cnt" != "$want_cnt" ] || { [ "$want_cnt" = "1" ] && [ "$(omk_toml_get_mfr "$tmp" 2>/dev/null)" != "$new_mfr" ]; }; then
+    rm -f "$tmp"
+    return 1
   fi
+
+  omk_preserve_metadata "$cfg" "$tmp" "$preserve_selinux" || { rm -f "$tmp"; return 1; }
   mv -f "$tmp" "$cfg" || { rm -f "$tmp"; return 1; }
   return 0
+}
+
+# Serializes alignment and keybox edits with a kernel flock on fd 9.
+# Returns 0 when locked (or when no flock tool exists), 1 on timeout.
+rkp_lock_acquire() {
+  lk_wait="${1:-30}"
+  lk_dir="${STATE_DIR:-/data/adb/rkp_scope}"
+  [ -d "$lk_dir" ] && [ -w "$lk_dir" ] || return 0
+  if command -v flock >/dev/null 2>&1; then
+    lk_cmd="flock"
+  elif [ -n "${BUSYBOX_BIN:-}" ] && "$BUSYBOX_BIN" --list 2>/dev/null | grep -qx flock; then
+    lk_cmd="$BUSYBOX_BIN flock"
+  else
+    return 0
+  fi
+  { command exec 9>"$lk_dir/.align.lock"; } 2>/dev/null || return 0
+  lk_i=0
+  while ! $lk_cmd -n 9 9>&9 2>/dev/null; do
+    if [ "$lk_i" -ge "$lk_wait" ]; then
+      exec 9>&-
+      return 1
+    fi
+    sleep 1
+    lk_i=$((lk_i + 1))
+  done
+  return 0
+}
+
+rkp_lock_release() {
+  exec 9>&-
 }
