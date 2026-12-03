@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.6.1
+
+- The Keybox tab opens immediately. Keybox inspection and the revocation check now run in the background through `ksu.spawn` when the manager supports it, so the WebUI no longer freezes while they run, and keybox details are loaded in the background when the WebUI opens. Managers without `ksu.spawn` still use `ksu.exec`, but the tab is shown before inspection starts.
+
 ## 1.6.0
 
 - Added a **Keybox** tab. It shows the active provider, keybox path and RKP manufacturer, and each key's certificate chain with its expiry date and days left (amber within 7 days, red within 3 days or when expired). The chain expiry is the earliest expiry of any certificate in it. When the keybox on disk reports a different manufacturer than the one applied, the tab says so and offers Hot Apply.

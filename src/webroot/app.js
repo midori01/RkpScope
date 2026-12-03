@@ -502,6 +502,7 @@
     keyboxInfoErr: "",
     keyboxInfo: null,
     keyboxInfoSeq: 0,
+    keyboxInfoPromise: null,
     revocationPending: false,
     revocationSeq: 0,
     revocation: null,
@@ -543,13 +544,71 @@
     return `'${String(val).replace(/'/g, `'\\''`)}'`;
   }
 
-  function execRoot(cmd) {
+  function execRoot(cmd, opts = {}) {
     return new Promise((resolve, reject) => {
       if (!window.ksu || typeof window.ksu.exec !== "function") {
         reject(new Error("window.ksu unavailable"));
         return;
       }
       const cbName = `__rkpScopeCb_${++state.cbSeq}`;
+      if (opts.async && typeof window.ksu.spawn === "function") {
+        const stdoutLines = [];
+        const stderrLines = [];
+        let exitCode = null;
+        let errObj = null;
+        let settled = false;
+        let timer = null;
+        const settle = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          try {
+            delete window[cbName];
+          } catch (_) {
+            window[cbName] = undefined;
+          }
+          if (Number(exitCode) === 0) {
+            resolve(stdoutLines.join("\n"));
+          } else {
+            const out = stdoutLines.join("\n").trim();
+            const errOut = stderrLines.join("\n").trim() || ((errObj && errObj.message) || "").trim();
+            const err = new Error(errOut || out || `exit ${exitCode}`);
+            err.code = Number(exitCode);
+            err.stdout = out;
+            err.stderr = errOut;
+            reject(err);
+          }
+        };
+        window[cbName] = {
+          stdout: { emit: (ev, data) => { if (ev === "data") stdoutLines.push(data); } },
+          stderr: { emit: (ev, data) => { if (ev === "data") stderrLines.push(data); } },
+          emit: (ev, data) => {
+            if (ev === "exit") {
+              exitCode = data;
+              if (Number(data) === 0) settle();
+              else {
+                clearTimeout(timer);
+                timer = setTimeout(settle, 1000);
+              }
+            } else if (ev === "error") {
+              errObj = data;
+              if (exitCode === null) exitCode = Number(data && data.exitCode) || -1;
+              settle();
+            }
+          },
+        };
+        timer = setTimeout(() => {
+          if (exitCode === null) exitCode = -1;
+          settle();
+        }, 60000);
+        try {
+          window.ksu.spawn(cmd, "[]", "{}", cbName);
+          return;
+        } catch (_) {
+          clearTimeout(timer);
+          delete window[cbName];
+        }
+      }
       window[cbName] = (code, stdout, stderr) => {
         try {
           delete window[cbName];
@@ -578,6 +637,14 @@
           reject(err2 || err);
         }
       }
+    });
+  }
+
+  function nextFrame() {
+    return new Promise((resolve) => {
+      const later = () => setTimeout(resolve, 0);
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(later);
+      else later();
     });
   }
 
@@ -2056,7 +2123,7 @@
     renderSettingsAndLogs(compLog);
   }
 
-  async function loadKeyboxInfo(preserveRevocation = false) {
+  async function loadKeyboxInfoNow(preserveRevocation = false) {
     const seq = ++state.keyboxInfoSeq;
     const revSeq = state.revocationSeq;
     if (!window.ksu) {
@@ -2072,8 +2139,10 @@
     state.keyboxInfoLoading = true;
     state.keyboxInfoErr = "";
     renderKeyboxTab();
+    await nextFrame();
+    if (seq !== state.keyboxInfoSeq) return;
     try {
-      const raw = await execRoot(ctrlCmd(["keybox-info"]));
+      const raw = await execRoot(ctrlCmd(["keybox-info"]), { async: true });
       if (seq !== state.keyboxInfoSeq) return;
       const data = JSON.parse(raw);
       if (!data || typeof data !== "object" || Array.isArray(data)) {
@@ -2104,6 +2173,15 @@
     }
   }
 
+  function loadKeyboxInfo(preserveRevocation = false) {
+    const p = loadKeyboxInfoNow(preserveRevocation);
+    state.keyboxInfoPromise = p;
+    p.finally(() => {
+      if (state.keyboxInfoPromise === p) state.keyboxInfoPromise = null;
+    });
+    return p;
+  }
+
   async function checkRevocation() {
     const revSeq = ++state.revocationSeq;
     state.revocationPending = true;
@@ -2111,7 +2189,9 @@
     let finished = false;
     try {
       if (window.ksu) {
-        const raw = await execRoot(ctrlCmd(["revocation-check"]));
+        await nextFrame();
+        if (revSeq !== state.revocationSeq) return;
+        const raw = await execRoot(ctrlCmd(["revocation-check"]), { async: true });
         if (revSeq !== state.revocationSeq) return;
         const data = JSON.parse(raw);
         if (!data || data.ok !== true) {
@@ -2164,6 +2244,7 @@
         state.mutating = true;
         syncMutatingState();
         try {
+          while (state.keyboxInfoPromise) await state.keyboxInfoPromise;
           await action();
         } catch (err) {
           showToast(t().toastError(err.message));
@@ -2187,7 +2268,7 @@
         document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${state.tab}`));
         renderBatchControls();
         if (state.tab === "keybox") {
-          loadKeyboxInfo();
+          if (!state.keyboxInfoLoading) loadKeyboxInfo();
         } else if (state.tab === "settings" && window.ksu) {
           const comp = await readCompanionLog();
           renderSettingsAndLogs(comp);
@@ -2523,6 +2604,11 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
-    refreshAll(true);
+    refreshAll(true).then(() => {
+      if (window.ksu && typeof window.ksu.spawn === "function" &&
+          state.keyboxInfo === null && !state.keyboxInfoLoading) {
+        loadKeyboxInfo();
+      }
+    });
   });
 })();
