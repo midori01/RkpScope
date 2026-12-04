@@ -65,6 +65,7 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "Roboto", "Noto Sans JP", sans-serif;
   font-size: 14px;
   line-height: 1.45;
+  overflow-x: clip;
 }
 
 button, input {
@@ -201,6 +202,7 @@ button, input {
   border-radius: 20px;
   padding: 14px 16px;
   margin-bottom: 12px;
+  min-width: 0;
 }
 
 .hero-top {
@@ -536,6 +538,8 @@ button, input {
   margin: 0 0 12px;
   font-size: 12px;
   color: var(--onSurfaceVariant);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .card-head-row {
@@ -566,6 +570,7 @@ button, input {
   border: 1px solid var(--outlineVariant);
   border-radius: 12px;
   padding: 9px 11px;
+  min-width: 0;
 }
 
 .kv-key {
@@ -577,6 +582,7 @@ button, input {
   margin-top: 2px;
   font-size: 13px;
   font-weight: 600;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -677,6 +683,8 @@ button, input {
 .kb-live-warn-text {
   flex: 1 1 200px;
   min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .kb-rev-box {
@@ -686,6 +694,9 @@ button, input {
   font-size: 12px;
   background: var(--surfaceContainerLow);
   border: 1px solid var(--outlineVariant);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .kb-rev-box.kb-rev-ok {
@@ -724,12 +735,14 @@ button, input {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .kb-file-block {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .kb-file-head {
@@ -744,6 +757,7 @@ button, input {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .kb-keybox-head {
@@ -759,6 +773,7 @@ button, input {
   border: 1px solid var(--outlineVariant);
   border-radius: 14px;
   padding: 10px 12px;
+  min-width: 0;
 }
 
 .kb-key-head {
@@ -768,6 +783,7 @@ button, input {
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 6px;
+  min-width: 0;
 }
 
 .kb-key-badges {
@@ -775,6 +791,7 @@ button, input {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .kb-key-meta {
@@ -782,6 +799,9 @@ button, input {
   flex-direction: column;
   gap: 3px;
   font-size: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .kb-key-mono {
@@ -804,6 +824,7 @@ button, input {
 .kb-chain-details {
   margin-top: 8px;
   font-size: 12px;
+  min-width: 0;
 }
 
 .kb-chain-details summary {
@@ -817,6 +838,7 @@ button, input {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .kb-cert-item {
@@ -825,6 +847,8 @@ button, input {
   background: var(--surfaceContainer);
   border: 1px solid var(--outlineVariant);
   font-size: 11px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -1039,6 +1063,8 @@ button, input {
   padding: 10px 12px;
   font-size: 12px;
   margin-bottom: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .mode-options {
