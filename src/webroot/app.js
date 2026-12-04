@@ -1436,6 +1436,88 @@
     return strings.kbDaysAgo(Math.floor(diff / 86400));
   }
 
+  const DN_OID_NAMES = {
+    "2.5.4.5": "SERIALNUMBER",
+    "2.5.4.12": "TITLE",
+    "2.5.4.4": "SN",
+    "2.5.4.42": "GIVENNAME",
+    "2.5.4.43": "INITIALS",
+    "2.5.4.44": "GENERATION",
+    "2.5.4.46": "DNQ",
+    "1.2.840.113549.1.9.1": "E",
+  };
+
+  function decodeDerHexString(hex) {
+    if (!hex || hex.length < 4 || hex.length % 2 !== 0) return null;
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    }
+    const tag = bytes[0];
+    if (![0x0c, 0x12, 0x13, 0x14, 0x16, 0x1e].includes(tag)) return null;
+    let len = bytes[1];
+    let hdr = 2;
+    if (len === 0x81) {
+      if (bytes.length < 3) return null;
+      len = bytes[2];
+      hdr = 3;
+    } else if (len === 0x82) {
+      if (bytes.length < 4) return null;
+      len = (bytes[2] << 8) | bytes[3];
+      hdr = 4;
+    } else if (len >= 0x80) {
+      return null;
+    }
+    if (hdr + len !== bytes.length) return null;
+    try {
+      const enc = tag === 0x1e ? "utf-16be" : "utf-8";
+      const text = new TextDecoder(enc, { fatal: true }).decode(bytes.subarray(hdr));
+      if (/[\x00-\x1f\x7f]/.test(text)) return null;
+      return text;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function formatCertDn(raw) {
+    if (!raw) return "-";
+    const out = [];
+    let start = 0;
+    let escaped = false;
+    let quoted = false;
+    const pushPart = (part, sep) => {
+      const eq = part.indexOf("=");
+      if (eq > 0) {
+        const key = part.slice(0, eq).trim();
+        const val = part.slice(eq + 1);
+        const mappedKey = DN_OID_NAMES[key] || key;
+        let mappedVal = val;
+        if (/^#[0-9a-fA-F]+$/.test(val)) {
+          const decoded = decodeDerHexString(val.slice(1));
+          if (decoded !== null) mappedVal = decoded;
+        }
+        out.push(`${mappedKey}=${mappedVal}${sep}`);
+      } else {
+        out.push(`${part}${sep}`);
+      }
+    };
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (escaped) {
+        escaped = false;
+      } else if (ch === "\\") {
+        escaped = true;
+      } else if (ch === "\"") {
+        quoted = !quoted;
+      } else if (!quoted && (ch === "," || ch === "+")) {
+        pushPart(raw.slice(start, i), ch);
+        start = i + 1;
+      }
+    }
+    pushPart(raw.slice(start), "");
+    return out.join("");
+  }
+
   function renderKeyboxTab() {
     const strings = t();
     const s = state.snapshot;
@@ -1668,7 +1750,7 @@
               meta.className = "kb-key-meta";
 
               const subjLine = document.createElement("div");
-              subjLine.textContent = `${strings.kbLeafSubject}: ${leaf.subject || "-"}`;
+              subjLine.textContent = `${strings.kbLeafSubject}: ${formatCertDn(leaf.subject)}`;
               const serLine = document.createElement("div");
               serLine.className = "kb-key-mono";
               serLine.textContent = `${strings.kbSerial}: ${leaf.serial || "-"}`;
@@ -1692,10 +1774,10 @@
                   item.className = "kb-cert-item";
                   const subEl = document.createElement("div");
                   subEl.className = "kb-cert-sub";
-                  subEl.textContent = `[${idx}] ${c.subject || "-"}`;
+                  subEl.textContent = `[${idx}] ${formatCertDn(c.subject)}`;
                   const issEl = document.createElement("div");
                   issEl.className = "kb-cert-line";
-                  issEl.textContent = `${strings.kbCertIssuer}: ${c.issuer || "-"}`;
+                  issEl.textContent = `${strings.kbCertIssuer}: ${formatCertDn(c.issuer)}`;
                   const cSerEl = document.createElement("div");
                   cSerEl.className = "kb-cert-line";
                   cSerEl.textContent = `${strings.kbSerial}: ${c.serial || "-"}`;

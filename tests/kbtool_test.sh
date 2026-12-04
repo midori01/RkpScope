@@ -997,4 +997,24 @@ assert d["errors"] == [
 ], d["errors"]
 PY
 
+# 22. inspect decodes common X.500 OIDs (2.5.4.5 / 2.5.4.12) in subject and issuer
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
+  -keyout "$TMP/oid_key.pem" -out "$TMP/oid_cert.pem" -days 30 \
+  -subj "/serialNumber=49a214f02f875f2a1d254ac92bc9309f/title=TEE" >/dev/null 2>&1
+{
+  printf '<AndroidAttestation><Keybox DeviceID="oid-test"><Key algorithm="ecdsa"><Certificate format="pem">\n'
+  cat "$TMP/oid_cert.pem"
+  printf '</Certificate></Key></Keybox></AndroidAttestation>\n'
+} > "$TMP/oid_kb.xml"
+oid_json="$(run_kbtool inspect "$TMP/oid_kb.xml")"
+python3 - "$oid_json" <<'PY'
+import json, sys
+
+d = json.loads(sys.argv[1])
+cert = d["files"][0]["keys"][0]["certs"][0]
+assert "SERIALNUMBER=49a214f02f875f2a1d254ac92bc9309f" in cert["subject"], cert["subject"]
+assert "TITLE=TEE" in cert["subject"], cert["subject"]
+assert cert["issuer"] == cert["subject"], cert
+PY
+
 echo "PASS: kbtool_test"
