@@ -100,17 +100,31 @@ Per-app choices in the WebUI:
 
 ### Disable StrongBox
 
-- The **Disable StrongBox** switch takes effect after reboot. It requires
-  Oh My Keymint and a KernelSU metamodule with overlay whiteout support
-  (e.g. mountify) on Pixel devices with a Titan security chip (citadel).
-  Remove the standalone Disable StrongBox module first. A foreign OMK keymint
-  wrapper also prevents activation.
-- Some apps that require StrongBox may stop working. Apps lose StrongBox-backed
-  keys. OMK's legacy StrongBox keys are purged (backup at
-  `/data/adb/omk/keymaster.db.pre_nosb.bak`). Re-enabling StrongBox cannot restore
-  those keys. The separate StrongBox keybox is kept for reuse.
-- The switch turns itself off on the next boot if the previous boot failed to
-  complete. The card shows the applied state and when a reboot is needed.
+- The **Disable StrongBox** switch takes effect after a reboot. It supports
+  Pixel devices with a Titan security chip (citadel), as well as devices with a
+  dedicated HIDL StrongBox Keymaster 4.x service (e.g. Galaxy S21 Snapdragon) or
+  a dedicated AIDL StrongBox KeyMint service (e.g. Xiaomi 17 Ultra).
+  Oh My Keymint and a whiteout-capable KernelSU metamodule (such as mountify or
+  NoMount) are required. Remove the standalone Disable StrongBox module first; a
+  foreign OMK keymint wrapper also prevents activation.
+- Some apps that require StrongBox may stop working, and apps lose their
+  StrongBox-backed keys. OMK's legacy StrongBox keys are purged (backed up to
+  `/data/adb/omk/keymaster.db.pre_nosb.bak`), and re-enabling StrongBox cannot
+  restore them. The separate StrongBox keybox is kept for reuse.
+- If a boot fails to complete, the switch turns itself off on the next boot. The
+  card shows the applied state and whether a reboot is needed.
+
+#### Tested devices
+
+| Device | Android | Type | Status |
+| --- | --- | --- | --- |
+| Pixel 10 Pro Fold | 17 | AIDL (Titan M2, citadel) | Tested |
+| Galaxy S21 (SM-G9910, Snapdragon) | 15 | HIDL Keymaster 4.0 | Tested |
+| Xiaomi 17 Ultra | 17 | AIDL KeyMint (Thales eSE) | Detection only |
+
+Other devices with the same layout should work, though they are untested. If the
+switch shows an unsupported device or Partial status, please share the device
+model and the log at `/data/adb/rkp_scope/strongbox_off.log`.
 
 ### StrongBox Keybox (Oh My Keymint)
 

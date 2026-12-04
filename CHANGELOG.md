@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.0
+
+- **Disable StrongBox** now supports dedicated HIDL StrongBox Keymaster 4.x and dedicated AIDL StrongBox KeyMint devices alongside Pixel Citadel, with a whiteout-capable KernelSU metamodule such as mountify or NoMount. See the README for tested devices. Pixel behaviour is unchanged.
+
 ## 1.7.1
 
 - Keybox certificate names are shown readably. Attributes such as `serialNumber` and `title` in factory keyboxes were shown as long hex strings that widened the Keybox tab and pushed the bottom navigation off-centre; long names now also wrap. Thanks to @debiansid (#1).

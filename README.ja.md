@@ -49,9 +49,19 @@ WebUI のアプリ別選択肢:
 
 ### StrongBox の無効化
 
-- **StrongBox を無効化**は再起動後に適用されます。Titan セキュリティチップ（citadel）搭載の Pixel 端末で、Oh My Keymint と、オーバーレイのホワイトアウトに対応した KernelSU メタモジュール（mountify など）が必要です。単体版の Disable StrongBox モジュールは先に削除してください。OMK の keymint ラッパーが他で管理されている場合も適用できません。
-- StrongBox を必須とする一部のアプリは動作しなくなる場合があります。アプリは StrongBox で保護された鍵を失います。OMK にある既存の StrongBox 鍵は削除され（バックアップ先は `/data/adb/omk/keymaster.db.pre_nosb.bak`）、StrongBox を再度有効にしても戻りません。個別の StrongBox keybox は再利用できるよう保持されます。
-- 前回の起動が完了しなかった場合、次回の起動時にこの設定は自動でオフになります。カードには適用状況と再起動の要否が表示されます。
+- **StrongBox を無効化**は再起動後に適用されます。Titan セキュリティチップ（citadel）搭載の Pixel のほか、専用の HIDL StrongBox Keymaster 4.x サービスを備える端末（Snapdragon 版 Galaxy S21 など）および専用の AIDL StrongBox KeyMint サービスを備える端末（Xiaomi 17 Ultra など）に対応しています。利用には Oh My Keymint と、ホワイトアウトに対応した KernelSU メタモジュール（mountify や NoMount など）が必要です。単体版の Disable StrongBox モジュールは先に削除してください。また、OMK の keymint ラッパーが他で管理されている場合も適用できません。
+- StrongBox を必須とする一部のアプリは動作しなくなる場合があり、StrongBox で保護されたアプリの鍵は失われます。OMK の既存の StrongBox 鍵も削除され（バックアップ先: `/data/adb/omk/keymaster.db.pre_nosb.bak`）、StrongBox を再度有効にしても戻りません。なお、個別の StrongBox keybox は再利用できるよう保持されます。
+- 前回の起動が完了しなかった場合、次回起動時にこの設定は自動でオフになります。カードには適用状況と再起動の要否が表示されます。
+
+#### テスト対象デバイス
+
+| デバイス | Android | 種類 | 状況 |
+| --- | --- | --- | --- |
+| Pixel 10 Pro Fold | 17 | AIDL (Titan M2, citadel) | テスト済み |
+| Galaxy S21 (SM-G9910, Snapdragon) | 15 | HIDL Keymaster 4.0 | テスト済み |
+| Xiaomi 17 Ultra | 17 | AIDL KeyMint (Thales eSE) | 検出のみ確認 |
+
+同じ構成の他の端末でも動作する見込みですが、未検証です。「非対応」や「一部適用」（Partial）と表示される場合は、端末のモデル名とログ（`/data/adb/rkp_scope/strongbox_off.log`）をお知らせください。
 
 ### StrongBox keybox（Oh My Keymint 専用）
 

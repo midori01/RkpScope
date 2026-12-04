@@ -128,7 +128,7 @@
       sbOffStatus: { off: "Off", pending: "Starting", active: "Active", partial: "Partial", conflict: "Conflict", unsupported: "Unsupported", failed: "Failed", auto_off: "Automatically turned off" },
       sbOffGating: {
         root: "Requires KernelSU. APatch and Magisk are not supported.",
-        device: "Supported only on Pixel devices with a Titan security chip (citadel).",
+        device: "Supported on Pixel devices with a Titan security chip (citadel), devices with a HIDL StrongBox Keymaster 4.x service (for example Galaxy S21 with Snapdragon) and devices with a dedicated AIDL StrongBox KeyMint service (for example Xiaomi 17 Ultra).",
         omk: "Oh My Keymint is not active.",
         module: "Remove the standalone Disable StrongBox module first.",
         wrapper: "/data/adb/omk/keymint is managed by something else.",
@@ -138,8 +138,9 @@
         overlay: "Could not prepare the vendor overlay.",
         manifest: "The vendor manifest could not be filtered safely.",
         mount: "The overlay was not mounted. Disable StrongBox needs a KernelSU metamodule that supports whiteouts.",
-        db: "Could not back up or clean the OMK database; nothing was changed.",
+        db: "Could not back up or clean the OMK database; no keys were purged.",
         citadel: "Could not stop the StrongBox KeyMint service (citadel).",
+        hal: "Could not stop the StrongBox HAL service.",
         keystore2: "keystore2 did not come back after the restart.",
       },
       sbOffReboot: "Reboot to apply",
@@ -364,7 +365,7 @@
       sbOffStatus: { off: "オフ", pending: "起動中", active: "適用済み", partial: "一部適用", conflict: "競合", unsupported: "非対応", failed: "失敗", auto_off: "自動でオフ" },
       sbOffGating: {
         root: "KernelSU が必要です。APatch と Magisk には対応していません。",
-        device: "Titan セキュリティチップ（citadel）搭載の Pixel 端末のみ対応しています。",
+        device: "Titan セキュリティチップ（citadel）搭載の Pixel、HIDL の StrongBox Keymaster 4.x サービスを持つ端末（Snapdragon 版 Galaxy S21 など）、専用の AIDL StrongBox KeyMint サービスを持つ端末（Xiaomi 17 Ultra など）に対応しています。",
         omk: "Oh My Keymint が有効になっていません。",
         module: "先に単体版の Disable StrongBox モジュールを削除してください。",
         wrapper: "/data/adb/omk/keymint は他のモジュールなどによって管理されています。",
@@ -374,8 +375,9 @@
         overlay: "ベンダーオーバーレイを準備できませんでした。",
         manifest: "ベンダーマニフェストを安全に加工できませんでした。",
         mount: "オーバーレイがマウントされませんでした。ホワイトアウトに対応した KernelSU メタモジュールが必要です。",
-        db: "OMK データベースのバックアップまたは整理に失敗したため、何も変更していません。",
+        db: "OMK データベースのバックアップまたは整理に失敗したため、鍵は削除していません。",
         citadel: "StrongBox KeyMint サービス（citadel）を停止できませんでした。",
+        hal: "StrongBox HAL サービスを停止できませんでした。",
         keystore2: "再起動後に keystore2 が復帰しませんでした。",
       },
       sbOffReboot: "再起動して適用",
@@ -1744,14 +1746,15 @@
     document.getElementById("sb-off-desc").textContent = strings.sbOffDesc;
     document.getElementById("sb-off-row").classList.toggle("sb-dimmed", !enabled && Boolean(gate));
     document.getElementById("sb-off-status").textContent =
-      `${strings.sbOffStatus[off.state]} · VINTF=${off.vintf || "-"}, PM=${off.pm || "-"}, SM=${off.sm || "-"}, citadel=${off.citadel || "-"}, keystore2=${off.ks2 || "-"}, preload=${off.preload || "-"}`;
+      `${strings.sbOffStatus[off.state]} · VINTF=${off.vintf || "-"}, PM=${off.pm || "-"}, SM=${off.sm || "-"}, hal=${off.citadel || "-"}, keystore2=${off.ks2 || "-"}, preload=${off.preload || "-"}`;
     const gateNote = document.getElementById("sb-off-gating");
     const reason = ["unsupported", "conflict", "failed"].includes(off.state) ? off.reason || gate : gate;
     gateNote.textContent = strings.sbOffGating[off.state === "failed" && reason === "wrapper" ? "wrapperFailed" : reason] || "";
     gateNote.classList.toggle("hidden", !reason);
     const rebootNote = document.getElementById("sb-off-reboot");
-    const restore = off.state === "failed" && ["mount", "db", "wrapper", "citadel", "keystore2"].includes(off.reason);
-    const apply = enabled ? !applied && !gate && off.state !== "pending" : applied;
+    const restore = (!enabled && ["active", "partial", "pending"].includes(off.state)) ||
+      (off.state === "failed" && ["mount", "db", "wrapper", "citadel", "hal", "keystore2"].includes(off.reason));
+    const apply = enabled && !applied && !gate && off.state !== "pending";
     rebootNote.textContent = restore ? strings.sbOffRestoreReboot : strings.sbOffReboot;
     rebootNote.classList.toggle("hidden", !restore && !apply);
     const autoNote = document.getElementById("sb-off-auto");

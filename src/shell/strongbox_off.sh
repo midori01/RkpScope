@@ -6,6 +6,7 @@ STATUS="$STATE_DIR/strongbox_off.status"
 LOG="$STATE_DIR/strongbox_off.log"
 PENDING="$STATE_DIR/strongbox_off.pending"
 APPLIED="$STATE_DIR/strongbox_off.applied"
+MODE_FILE="$STATE_DIR/strongbox_off.mode"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id)"
 OMK_WRAPPER="/data/adb/omk/keymint"
 CITADEL_XML="/vendor/etc/vintf/manifest/android.hardware.security.keymint-service-v3.citadel.xml"
@@ -18,6 +19,7 @@ SUSFS="/data/adb/ksu/bin/ksu_susfs"
 phase="$1"
 
 . "$MODDIR/asn1_rkp.sh"
+BUSYBOX_BIN=$(detect_busybox)
 
 log() {
   printf '%s [%s] %s\n' "$(date +%H:%M:%S 2>/dev/null || echo boot)" "$phase" "$1" >> "$LOG"
@@ -25,9 +27,9 @@ log() {
 
 write_status() {
   tmp="$STATUS.tmp.$$"
-  printf 'state=%s\nreason=%s\nvintf=%s\npm=%s\nsm=%s\ncitadel=%s\nks2=%s\npreload=%s\ntime=%s\n' \
+  printf 'state=%s\nreason=%s\nvintf=%s\npm=%s\nsm=%s\ncitadel=%s\nks2=%s\npreload=%s\ntime=%s\nboot_id=%s\n' \
     "$1" "$2" "${vintf_ok:-}" "${pm_ok:-}" "${sm_ok:-}" "${citadel_state:-}" "${ks_state:-}" \
-    "${preload:-}" "$(date +%s)" > "$tmp" &&
+    "${preload:-}" "$(date +%s)" "$BOOT_ID" > "$tmp" &&
     chmod 0644 "$tmp" && mv -f "$tmp" "$STATUS" || rm -f "$tmp"
 }
 
@@ -39,7 +41,7 @@ remove_managed_omk_wrapper() {
 
 skip_feature() {
   rm -rf "$MODDIR/system"
-  rm -f "$PENDING"
+  rm -f "$PENDING" "$MODE_FILE"
   write_status "$1" "${2:-}"
 }
 
@@ -59,6 +61,112 @@ ensure_whiteout() {
   chmod 0644 "$target" 2>/dev/null || true
   "$BB" chcon u:object_r:vendor_configs_file:s0 "$target" 2>/dev/null || \
     "$TB" chcon u:object_r:vendor_configs_file:s0 "$target" 2>/dev/null || true
+}
+
+filter_strongbox_xml() {
+  src="$1"
+  out_vf="$2"
+  tmp_vf="$out_vf.tmp.$$"
+  if [ "${3:-}" = "perm" ]; then
+    set -- strongbox_perm_xml
+  else
+    set -- strongbox_vintf_xml "$mode"
+  fi
+  if "$@" "$src" filter > "$tmp_vf" &&
+     [ -s "$tmp_vf" ] &&
+     { "$@" "$tmp_vf"; [ "$?" -eq 1 ]; } &&
+     mv -f "$tmp_vf" "$out_vf"; then
+    chown 0:0 "$out_vf" 2>/dev/null || true
+    chmod 0644 "$out_vf" 2>/dev/null || true
+    "$BB" chcon u:object_r:vendor_configs_file:s0 "$out_vf" 2>/dev/null || true
+    return 0
+  fi
+  rm -f "$tmp_vf"
+  return 1
+}
+
+post_fs_data_dedicated() {
+  if ! perm_list="$(strongbox_perm_paths)" || [ -z "$perm_list" ] || ! rm -rf "$MODDIR/system"; then
+    rm -f "$FLAG"
+    skip_feature failed overlay
+    return
+  fi
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    if ! mkdir -p "$MODDIR/system${p%/*}"; then
+      rm -f "$FLAG"
+      skip_feature failed overlay
+      return
+    fi
+    if ! perm_action="$(strongbox_perm_xml "$p" classify)"; then
+      rm -f "$FLAG"
+      skip_feature failed manifest
+      return
+    fi
+    if [ "$perm_action" = "whiteout" ]; then
+      if ! ensure_whiteout "$MODDIR/system$p"; then
+        rm -f "$FLAG"
+        skip_feature failed overlay
+        return
+      fi
+    elif ! filter_strongbox_xml "$p" "$MODDIR/system$p" perm; then
+      rm -f "$FLAG"
+      skip_feature failed manifest
+      return
+    fi
+  done <<EOF
+$perm_list
+EOF
+
+  if ! vintf_list="$(strongbox_find_vintf "$mode")" || [ -z "$vintf_list" ]; then
+    rm -f "$FLAG"
+    skip_feature failed manifest
+    return
+  fi
+  while IFS= read -r vf; do
+    if ! mkdir -p "$MODDIR/system${vf%/*}"; then
+      rm -f "$FLAG"
+      skip_feature failed overlay
+      return
+    fi
+    if ! filter_strongbox_xml "$vf" "$MODDIR/system$vf"; then
+      rm -f "$FLAG"
+      skip_feature failed manifest
+      return
+    fi
+  done <<EOF
+$vintf_list
+EOF
+
+  chown 0:0 "$MODDIR/system" 2>/dev/null || true
+  chmod 0755 "$MODDIR/system" 2>/dev/null || true
+  "$BB" chcon u:object_r:system_file:s0 "$MODDIR/system" 2>/dev/null || true
+
+  find "$MODDIR/system" -mindepth 1 -type d | while IFS= read -r d; do
+    case "$d" in
+      "$MODDIR/system/vendor"|"$MODDIR/system/vendor/etc"|"$MODDIR/system/odm")
+        context=vendor_file ;;
+      *) context=vendor_configs_file ;;
+    esac
+    chown 0:2000 "$d" 2>/dev/null || true
+    chmod 0755 "$d" 2>/dev/null || true
+    "$BB" chcon "u:object_r:$context:s0" "$d" 2>/dev/null || true
+  done
+
+  log "post-fs-data prepared successfully"
+  if [ -x "$SUSFS" ]; then
+    sus_cnt=0
+    while IFS= read -r p; do
+      if [ -e "$p" ] && "$SUSFS" add_sus_path "$p" >> "$LOG" 2>&1; then
+        sus_cnt=$((sus_cnt + 1))
+      fi
+    done <<EOF
+$perm_list
+$vintf_list
+EOF
+    log "ksu_susfs add_sus_path applied ($sus_cnt)"
+  fi
+  write_status pending ""
 }
 
 post_fs_data() {
@@ -85,7 +193,7 @@ post_fs_data() {
   elif [ -d "$standalone" ] && [ ! -f "$standalone/disable" ] && [ ! -f "$standalone/remove" ]; then
     skip_feature conflict module
     return
-  elif [ ! -e "$CITADEL_XML" ] || [ ! -e "$PERMISSIONS_XML" ]; then
+  elif ! detected="$(strongbox_detect_arch)"; then
     skip_feature unsupported device
     return
   elif [ "$1" != "1" ]; then
@@ -105,13 +213,22 @@ post_fs_data() {
     return
   fi
 
-  if ! printf '%s\n' "$BOOT_ID" > "$PENDING"; then
-    rm -f "$FLAG"
+  mode_tmp="$MODE_FILE.tmp.$$"
+  if ! { printf '%s\n' "$detected" > "$mode_tmp" &&
+         chmod 0644 "$mode_tmp" && mv -f "$mode_tmp" "$MODE_FILE" &&
+         printf '%s\n' "$BOOT_ID" > "$PENDING"; }; then
+    rm -f "$FLAG" "$mode_tmp"
     skip_feature failed overlay
     return
   fi
   chmod 0644 "$PENDING"
   log "armed boot.pending guard"
+
+  IFS= read -r mode < "$MODE_FILE"
+  if [ "$mode" != "aidl" ]; then
+    post_fs_data_dedicated
+    return
+  fi
 
   if ! (
     mkdir -p \
@@ -210,27 +327,106 @@ post_fs_data() {
   write_status pending ""
 }
 
-post_mount() {
-  [ "$(cat "$PENDING" 2>/dev/null)" = "$BOOT_ID" ] && [ -d "$MODDIR/system/vendor" ] || return 0
-
-  for hidden in \
-    "$PERMISSIONS_XML" \
-    "$CITADEL_XML" \
-    "$SHARESECRET_XML"; do
-    if [ -e "$hidden" ]; then
-      log "ERROR: $hidden still visible after mountify; aborting service changes"
-      fail_mount mount
+dedicated_vintf_status() {
+  if ! vintf_files="$(find "$MODDIR/system" -type f -path '*/etc/vintf/*.xml')" ||
+     [ -z "$vintf_files" ]; then
+    printf '%s\n' unknown
+    return
+  fi
+  result=off
+  while IFS= read -r overlay; do
+    stock="${overlay#"$MODDIR/system"}"
+    if [ ! -r "$stock" ]; then
+      result=unknown
+    elif strongbox_vintf_xml "$mode" "$stock"; then
+      printf '%s\n' ON
       return
+    elif [ "$?" -ne 1 ]; then
+      result=unknown
     fi
-  done
+  done <<EOF
+$vintf_files
+EOF
+  printf '%s\n' "$result"
+}
 
-  if [ ! -r /vendor/etc/vintf/manifest.xml ] ||
-     ! { grep -qF "IRemotelyProvisionedComponent/strongbox" /vendor/etc/vintf/manifest.xml; [ "$?" -eq 1 ]; }; then
-    log "WARNING: manifest.xml overlay verification failed"
+post_mount() {
+  [ "$(cat "$PENDING" 2>/dev/null)" = "$BOOT_ID" ] || return 0
+  if ! { IFS= read -r mode && { IFS= read -r hal_svc || :; }; } 2>/dev/null < "$MODE_FILE"; then
     fail_mount mount
     return
   fi
-  log "verified /vendor/etc whiteouts and manifest.xml active"
+
+  case "$mode" in
+    hidl|keymint)
+      if ! perm_overlays="$(find "$MODDIR/system" \( -type c -o -type f \) \
+        \( -path '*/etc/permissions/*.xml' -o -path '*/etc/sysconfig/*.xml' \))" ||
+         [ -z "$perm_overlays" ]; then
+        fail_mount mount
+        return
+      fi
+      while IFS= read -r overlay; do
+        [ -n "$overlay" ] || continue
+        stock="${overlay#"$MODDIR/system"}"
+        if ! { if [ -c "$overlay" ]; then
+                 [ ! -e "$stock" ]
+               else
+                 [ -r "$stock" ] && { strongbox_perm_xml "$stock"; [ "$?" -eq 1 ]; }
+               fi; }; then
+          fail_mount mount
+          return
+        fi
+      done <<EOF
+$perm_overlays
+EOF
+      if [ "$(dedicated_vintf_status)" != "off" ]; then
+        fail_mount mount
+        return
+      fi
+      if ! resolved_svc="$(strongbox_hal_service "$mode")" || [ "$resolved_svc" != "$hal_svc" ]; then
+        fail_mount hal
+        return
+      fi
+
+      /system/bin/setprop ctl.stop "$hal_svc"
+      i=0
+      while [ "$i" -lt 30 ]; do
+        [ "$(/system/bin/getprop "init.svc.$hal_svc")" != "stopped" ] || break
+        "$BB" usleep 100000 2>/dev/null || sleep 0.1
+        i=$((i + 1))
+      done
+      if [ "$(/system/bin/getprop "init.svc.$hal_svc")" != "stopped" ]; then
+        /system/bin/setprop ctl.start "$hal_svc"
+        fail_mount hal
+        return
+      fi
+      ;;
+    aidl)
+      [ -d "$MODDIR/system/vendor" ] || return 0
+      for hidden in \
+        "$PERMISSIONS_XML" \
+        "$CITADEL_XML" \
+        "$SHARESECRET_XML"; do
+        if [ -e "$hidden" ]; then
+          log "ERROR: $hidden still visible after mountify; aborting service changes"
+          fail_mount mount
+          return
+        fi
+      done
+
+      if [ ! -r /vendor/etc/vintf/manifest.xml ] ||
+         ! { grep -qF "IRemotelyProvisionedComponent/strongbox" /vendor/etc/vintf/manifest.xml; [ "$?" -eq 1 ]; }; then
+        log "WARNING: manifest.xml overlay verification failed"
+        fail_mount mount
+        return
+      fi
+      log "verified /vendor/etc whiteouts and manifest.xml active"
+      ;;
+    *)
+      fail_mount mount
+      return
+      ;;
+  esac
 
   wrapper_tmp="$OMK_WRAPPER.tmp.$$"
   failure=wrapper
@@ -280,40 +476,43 @@ WEOF
   if [ -n "$failure" ]; then
     rm -f "$wrapper_tmp" "$APPLIED"
     remove_managed_omk_wrapper
+    [ "$mode" = "aidl" ] || /system/bin/setprop ctl.start "$hal_svc"
     fail_mount "$failure"
     return
   fi
   log "OMK keymint wrapper ensured"
 
-  citadel_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel 2>/dev/null)"
-  citadel_pid="$(/system/bin/pidof android.hardware.security.keymint-service.citadel 2>/dev/null)"
-  log "before stop: vendor.keymint-citadel state=$citadel_state pid=$citadel_pid"
+  if [ "$mode" = "aidl" ]; then
+    citadel_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel 2>/dev/null)"
+    citadel_pid="$(/system/bin/pidof android.hardware.security.keymint-service.citadel 2>/dev/null)"
+    log "before stop: vendor.keymint-citadel state=$citadel_state pid=$citadel_pid"
 
-  /system/bin/setprop ctl.stop vendor.keymint-citadel
-  i=0
-  while [ "$i" -lt 30 ]; do
+    /system/bin/setprop ctl.stop vendor.keymint-citadel
+    i=0
+    while [ "$i" -lt 30 ]; do
+      c_pid="$(/system/bin/pidof android.hardware.security.keymint-service.citadel 2>/dev/null)"
+      c_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel 2>/dev/null)"
+      if [ -z "$c_pid" ] && [ "$c_state" = "stopped" ]; then
+        break
+      fi
+      if [ "$i" -eq 20 ] && [ -n "$c_pid" ]; then
+        log "vendor.keymint-citadel still alive (pid=$c_pid), sending SIGTERM"
+        kill -TERM $c_pid 2>/dev/null || true
+      fi
+      "$BB" usleep 100000 2>/dev/null || sleep 1
+      i=$((i + 1))
+    done
+
     c_pid="$(/system/bin/pidof android.hardware.security.keymint-service.citadel 2>/dev/null)"
     c_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel 2>/dev/null)"
-    if [ -z "$c_pid" ] && [ "$c_state" = "stopped" ]; then
-      break
+    log "after stop: vendor.keymint-citadel state=$c_state pid=$c_pid"
+    if [ -n "$c_pid" ] || [ "$c_state" != "stopped" ]; then
+      log "ERROR: failed to stop vendor.keymint-citadel; skipping keystore2 restart"
+      remove_managed_omk_wrapper
+      rm -f "$APPLIED"
+      fail_mount citadel
+      return
     fi
-    if [ "$i" -eq 20 ] && [ -n "$c_pid" ]; then
-      log "vendor.keymint-citadel still alive (pid=$c_pid), sending SIGTERM"
-      kill -TERM $c_pid 2>/dev/null || true
-    fi
-    "$BB" usleep 100000 2>/dev/null || sleep 1
-    i=$((i + 1))
-  done
-
-  c_pid="$(/system/bin/pidof android.hardware.security.keymint-service.citadel 2>/dev/null)"
-  c_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel 2>/dev/null)"
-  log "after stop: vendor.keymint-citadel state=$c_state pid=$c_pid"
-  if [ -n "$c_pid" ] || [ "$c_state" != "stopped" ]; then
-    log "ERROR: failed to stop vendor.keymint-citadel; skipping keystore2 restart"
-    remove_managed_omk_wrapper
-    rm -f "$APPLIED"
-    fail_mount citadel
-    return
   fi
 
   "$BB" usleep 200000 2>/dev/null || sleep 1
@@ -351,19 +550,38 @@ WEOF
   citadeld_state="$(/system/bin/getprop init.svc.vendor.citadeld 2>/dev/null)"
   log "post-mount done: keystore2 old_pid=$old_ks_pid new_pid=$new_ks_pid state=$k_state citadeld=$citadeld_state"
   if [ "$k_state" != "running" ] || [ -z "$new_ks_pid" ] || [ "$new_ks_pid" = "$old_ks_pid" ]; then
+    if [ "$mode" != "aidl" ]; then
+      rm -f "$APPLIED"
+      remove_managed_omk_wrapper
+      /system/bin/setprop ctl.start "$hal_svc"
+    fi
     fail_mount keystore2
   fi
 }
 
 boot_completed() {
-  state=$("$BB" sed -n 's/^state=//p' "$STATUS" 2>/dev/null)
-  reason=$("$BB" sed -n 's/^reason=//p' "$STATUS" 2>/dev/null)
+  state=""
+  reason=""
+  if grep -qxF "boot_id=$BOOT_ID" "$STATUS" 2>/dev/null; then
+    state=$("$BB" sed -n 's/^state=//p' "$STATUS" 2>/dev/null)
+    reason=$("$BB" sed -n 's/^reason=//p' "$STATUS" 2>/dev/null)
+  fi
   if [ "$(cat "$PENDING" 2>/dev/null)" = "$BOOT_ID" ]; then
     rm -f "$PENDING"
     state="${state:-pending}"
   fi
+  mode=""
+  { IFS= read -r mode; IFS= read -r hal_svc; } 2>/dev/null < "$MODE_FILE"
+  if [ -z "$mode" ] && [ ! -e "$CITADEL_XML" ]; then
+    vintf_ok= pm_ok= sm_ok= citadel_state= ks_state= preload= write_status "${state:-off}" "$reason"
+    return
+  fi
   vintf_ok="off"
-  [ -e "$CITADEL_XML" ] && vintf_ok="ON"
+  if [ "$mode" = "hidl" ] || [ "$mode" = "keymint" ]; then
+    vintf_ok="$(dedicated_vintf_status)"
+  else
+    [ -e "$CITADEL_XML" ] && vintf_ok="ON"
+  fi
 
   pm_ok="off"
   if ! pm_features="$(/system/bin/pm list features 2>/dev/null)"; then
@@ -379,7 +597,24 @@ boot_completed() {
     sm_ok="ON"
   fi
 
-  citadel_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel)"
+  if [ "$mode" = "hidl" ]; then
+    hidl_services="$(/system/bin/lshal --types=b -i 2>/dev/null)"
+    if printf '%s\n' "$hidl_services" | grep -qE 'IKeymasterDevice/strongbox([[:space:]]|$)'; then
+      sm_ok="ON"
+    elif printf '%s\n' "$hidl_services" | grep -qE 'IKeymasterDevice/default([[:space:]]|$)'; then
+      sm_ok="off"
+    else
+      sm_ok="unknown"
+    fi
+  fi
+  if [ "$mode" = "hidl" ] || [ "$mode" = "keymint" ]; then
+    citadel_state=""
+    if [ -n "$hal_svc" ]; then
+      citadel_state="$(/system/bin/getprop "init.svc.$hal_svc")"
+    fi
+  else
+    citadel_state="$(/system/bin/getprop init.svc.vendor.keymint-citadel)"
+  fi
   ks_state="$(/system/bin/getprop init.svc.keystore2)"
   ks_pid="$(/system/bin/pidof keystore2)"
   preload="NONE"
@@ -409,6 +644,6 @@ case "$phase" in
   boot-completed) boot_completed ;;
   cleanup)
     remove_managed_omk_wrapper
-    rm -f "$FLAG" "$STATUS" "$PENDING" "$APPLIED" "$LOG" "$LOG.prev"
+    rm -f "$FLAG" "$STATUS" "$PENDING" "$APPLIED" "$MODE_FILE" "$LOG" "$LOG.prev"
     ;;
 esac

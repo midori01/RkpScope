@@ -1226,16 +1226,24 @@ case "$cmd" in
 
     sb_off_enabled=0
     [ -f "$SB_OFF_FLAG" ] && sb_off_enabled=1
+    sb_boot_id=$(cat /proc/sys/kernel/random/boot_id)
     sb_off_status=$(cat "$SB_OFF_STATUS" 2>/dev/null)
+    if ! printf '%s\n' "$sb_off_status" | grep -qxF "boot_id=$sb_boot_id"; then
+      sb_off_status=""
+    fi
     sb_root_ok=0
     if [ -d /data/adb/ksu ]; then
       sb_root_ok=1
     fi
     sb_device_ok=0
-    if { [ -e /vendor/etc/vintf/manifest/android.hardware.security.keymint-service-v3.citadel.xml ] &&
-         [ -e /vendor/etc/permissions/android.hardware.strongbox_keystore_v3.xml ]; } ||
-       printf '%s\n' "$sb_off_status" | grep -qxE 'state=(active|partial)'; then
-      sb_device_ok=1
+    if [ "$sb_root_ok" = "1" ] && [ "$sb_omk" = "1" ]; then
+      if printf '%s\n' "$sb_off_status" | grep -qxE 'state=(pending|active|partial)' ||
+         { [ -f "$STATE_DIR/strongbox_off.mode" ] &&
+           { [ "$(cat "$STATE_DIR/strongbox_off.pending" 2>/dev/null)" = "$sb_boot_id" ] ||
+             [ "$(cat "$STATE_DIR/strongbox_off.applied" 2>/dev/null)" = "$sb_boot_id" ]; }; } ||
+         strongbox_detect_arch >/dev/null 2>&1; then
+        sb_device_ok=1
+      fi
     fi
     sb_conflict=""
     standalone="/data/adb/modules/disable_strongbox"
