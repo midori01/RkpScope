@@ -14,6 +14,7 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -35,8 +36,22 @@ public final class Main {
     private static final Pattern CERT_PEM_RE = Pattern.compile(
             "-----BEGIN CERTIFICATE-----(.*?)-----END CERTIFICATE-----", Pattern.DOTALL);
     private static final Pattern WHITESPACE_RE = Pattern.compile("\\s+");
+    private static final Map<String, String> DN_OID_MAP = createDnOidMap();
 
     private Main() {}
+
+    private static Map<String, String> createDnOidMap() {
+        Map<String, String> map = new HashMap<String, String>();
+        map.put("2.5.4.5", "SERIALNUMBER");
+        map.put("2.5.4.12", "TITLE");
+        map.put("2.5.4.4", "SN");
+        map.put("2.5.4.42", "GIVENNAME");
+        map.put("2.5.4.43", "INITIALS");
+        map.put("2.5.4.44", "GENERATION");
+        map.put("2.5.4.46", "DNQ");
+        map.put("1.2.840.113549.1.9.1", "E");
+        return Collections.unmodifiableMap(map);
+    }
 
     public static void main(String[] args) {
         if (args.length < 1) {
@@ -418,8 +433,8 @@ public final class Main {
                     }
                     byte[] der = b64.decode(clean);
                     X509Certificate cert = (X509Certificate) cf.generateCertificate(new ByteArrayInputStream(der));
-                    String subject = cert.getSubjectX500Principal().getName("RFC2253");
-                    String issuer = cert.getIssuerX500Principal().getName("RFC2253");
+                    String subject = cert.getSubjectX500Principal().getName("RFC2253", DN_OID_MAP);
+                    String issuer = cert.getIssuerX500Principal().getName("RFC2253", DN_OID_MAP);
                     String serial = cert.getSerialNumber().toString(16).toLowerCase(Locale.US);
                     long notBefore = cert.getNotBefore().getTime() / 1000L;
                     long notAfter = cert.getNotAfter().getTime() / 1000L;
