@@ -98,6 +98,20 @@ Per-app choices in the WebUI:
   unrevoked or valid.
 - **Compatibility**: Keybox certificate features require Android 8.0+ (`kbtool` targets API 26).
 
+### Disable StrongBox
+
+- The **Disable StrongBox** switch takes effect after reboot. It requires
+  Oh My Keymint and a KernelSU metamodule with overlay whiteout support
+  (e.g. mountify) on Pixel devices with a Titan security chip (citadel).
+  Remove the standalone Disable StrongBox module first. A foreign OMK keymint
+  wrapper also prevents activation.
+- Some apps that require StrongBox may stop working. Apps lose StrongBox-backed
+  keys. OMK's legacy StrongBox keys are purged (backup at
+  `/data/adb/omk/keymaster.db.pre_nosb.bak`). Re-enabling StrongBox cannot restore
+  those keys. The separate StrongBox keybox is kept for reuse.
+- The switch turns itself off on the next boot if the previous boot failed to
+  complete. The card shows the applied state and when a reboot is needed.
+
 ### StrongBox Keybox (Oh My Keymint)
 
 - Available only when **Oh My Keymint** is the active provider, its module is
@@ -141,8 +155,9 @@ that cache device IDs in memory may require a KeyMint restart or reboot.
 On KernelSU whose installer supports hot install (`KSU_HAS_HOT_INSTALL`), the
 update is applied right away in app mode when the active module is enabled,
 has run this boot, has no pending removal, and its `arm64-v8a.so` is
-byte-identical to the update's library; other managers or conditions need a
-reboot.
+byte-identical to the update's library. Hot install is skipped while
+Disable StrongBox is applied in the current boot. Other managers or conditions
+need a reboot.
 
 ## Why this is needed
 

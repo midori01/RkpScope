@@ -13,7 +13,9 @@ RULES_FILE="$STATE_DIR/scope.rules"
 DETECTORS_FILE="$STATE_DIR/detectors.list"
 MOD_DETECTORS="$MODDIR/detectors.list"
 REAL_OMK_FILE="$STATE_DIR/real_omk_mfr"
-OMK_CFG="/data/misc/keystore/omk/config.toml"
+OMK_DIR="/data/misc/keystore/omk"
+OMK_MOD_DIR="/data/adb/modules/oh_my_keymint"
+OMK_CFG="$OMK_DIR/config.toml"
 BOOT_STATE="$STATE_DIR/boot.state"
 
 # shellcheck source=asn1_rkp.sh
@@ -514,6 +516,15 @@ keybox_path=${keybox_path}
 "
   write_file_atomic "$STATE_FILE" "$body" 0644
 }
+
+if [ -z "${1:-}" ]; then
+  sb_omk=0
+  if [ -f "$STATE_DIR/strongbox_off" ]; then
+    select_active_keybox
+    eval_omk_strongbox_gating "$KEYBOX_SLUG"
+  fi
+  sh "$MODDIR/strongbox_off.sh" post-fs-data "$sb_omk"
+fi
 
 case "${1:-}" in
   --dry-run|--scan-apps) ;;

@@ -147,24 +147,39 @@
         </div>
 
         <div id="sb-card" class="card">
-          <div class="card-head-row">
-            <h2 id="sb-title"></h2>
-            <span id="sb-kind-pill" class="pill pill-muted"></span>
-          </div>
-          <p id="sb-desc" class="card-desc"></p>
-          <p id="sb-gating-note" class="card-desc hidden"></p>
-          <div id="sb-content">
-            <div class="kv-item sb-status-box">
-              <div id="sb-status-label" class="kv-key"></div>
-              <div id="sb-status-text" class="kv-val"></div>
+          <h2 id="sb-title"></h2>
+          <label class="switch-row" id="sb-off-row">
+            <div class="switch-label">
+              <strong id="sb-off-title"></strong>
+              <span id="sb-off-desc"></span>
             </div>
-            <div id="sb-mfr-warn" class="warn-box hidden"></div>
-            <div class="action-row">
-              <button id="btn-sb-generate" class="btn-filled" type="button"></button>
-              <button id="btn-sb-restore" class="btn-tonal hidden" type="button"></button>
-              <button id="btn-sb-remove" class="btn-outlined danger-text" type="button"></button>
+            <input id="sb-off-toggle" type="checkbox">
+          </label>
+          <p id="sb-off-status" class="card-desc"></p>
+          <p id="sb-off-gating" class="card-desc hidden"></p>
+          <p id="sb-off-reboot" class="card-desc hidden"></p>
+          <p id="sb-off-auto" class="warn-box hidden"></p>
+          <p id="sb-keybox-unused" class="card-desc hidden"></p>
+          <div id="sb-keybox">
+            <div class="card-head-row">
+              <h3 id="sb-keybox-title"></h3>
+              <span id="sb-kind-pill" class="pill pill-muted"></span>
             </div>
-            <pre id="sb-output" class="log-pre hidden" aria-live="polite"></pre>
+            <p id="sb-desc" class="card-desc"></p>
+            <p id="sb-gating-note" class="card-desc hidden"></p>
+            <div id="sb-content">
+              <div class="kv-item sb-status-box">
+                <div id="sb-status-label" class="kv-key"></div>
+                <div id="sb-status-text" class="kv-val"></div>
+              </div>
+              <div id="sb-mfr-warn" class="warn-box hidden"></div>
+              <div class="action-row">
+                <button id="btn-sb-generate" class="btn-filled" type="button"></button>
+                <button id="btn-sb-restore" class="btn-tonal hidden" type="button"></button>
+                <button id="btn-sb-remove" class="btn-outlined danger-text" type="button"></button>
+              </div>
+              <pre id="sb-output" class="log-pre hidden" aria-live="polite"></pre>
+            </div>
           </div>
         </div>
       </section>

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.7.0
+
+- Added **Disable StrongBox** to the Keybox tab for KernelSU on Pixel devices with a Titan security chip (citadel) and Oh My Keymint. The toggle applies after reboot, turns itself off if boot fails to complete, and detects conflicts with the standalone Disable StrongBox module or a foreign OMK keymint wrapper. Some apps that require StrongBox may stop working.
+
 ## 1.6.1
 
 - The Keybox tab opens immediately. Keybox inspection and the revocation check now run in the background through `ksu.spawn` when the manager supports it, so the WebUI no longer freezes while they run, and keybox details are loaded in the background when the WebUI opens. Managers without `ksu.spawn` still use `ksu.exec`, but the tab is shown before inspection starts.

@@ -1,5 +1,6 @@
 #!/system/bin/sh
 MODDIR="${0%/*}"
+sh "$MODDIR/strongbox_off.sh" cleanup
 OMK_CFG="/data/misc/keystore/omk/config.toml"
 REAL_OMK_FILE="/data/adb/rkp_scope/real_omk_mfr"
 

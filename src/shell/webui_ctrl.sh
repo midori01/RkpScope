@@ -21,6 +21,8 @@ OMK_CFG="${RKP_OMK_CFG:-$OMK_DIR/config.toml}"
 OMK_INJ="${RKP_OMK_INJ:-$OMK_DIR/injector.toml}"
 SB_KEYBOX="$OMK_DIR/keybox_strongbox.xml"
 SB_BACKUP="$STATE_DIR/keybox_strongbox.xml.bak"
+SB_OFF_FLAG="$STATE_DIR/strongbox_off"
+SB_OFF_STATUS="$STATE_DIR/strongbox_off.status"
 REVOCATION_LAST="$STATE_DIR/revocation.last"
 KB_JAR="$MODDIR/kbtool.jar"
 TS_TARGET="${RKP_TS_TARGET:-/data/adb/tricky_store/target.txt}"
@@ -454,23 +456,6 @@ run_kbtool() {
     export CLASSPATH
     exec $timeout_prefix "$kb_app" /system/bin com.rkpscope.kbtool.Main "$@"
   ) 9>&-
-}
-
-eval_omk_strongbox_gating() {
-  sb_prov=$(read_state_field "provider")
-  if [ "$sb_prov" != "omk" ]; then
-    sb_omk=0
-    sb_omk_reason="provider"
-  elif [ ! -d "$OMK_MOD_DIR" ] || [ -f "$OMK_MOD_DIR/disable" ] || [ -f "$OMK_MOD_DIR/remove" ]; then
-    sb_omk=0
-    sb_omk_reason="module"
-  elif [ ! -d "$OMK_DIR" ]; then
-    sb_omk=0
-    sb_omk_reason="dir"
-  else
-    sb_omk=1
-    sb_omk_reason="none"
-  fi
 }
 
 apply_omk_file_attrs() {
@@ -1238,6 +1223,32 @@ case "$cmd" in
     printf '===STRONGBOX===\n'
     printf 'omk=%s\nomk_reason=%s\npresent=%s\nkind=%s\nrkp_mfr=%s\nbackup=%s\n' \
       "$sb_omk" "$sb_omk_reason" "$sb_present" "$sb_kind" "$sb_mfr" "$sb_backup"
+
+    sb_off_enabled=0
+    [ -f "$SB_OFF_FLAG" ] && sb_off_enabled=1
+    sb_off_status=$(cat "$SB_OFF_STATUS" 2>/dev/null)
+    sb_root_ok=0
+    if [ -d /data/adb/ksu ]; then
+      sb_root_ok=1
+    fi
+    sb_device_ok=0
+    if { [ -e /vendor/etc/vintf/manifest/android.hardware.security.keymint-service-v3.citadel.xml ] &&
+         [ -e /vendor/etc/permissions/android.hardware.strongbox_keystore_v3.xml ]; } ||
+       printf '%s\n' "$sb_off_status" | grep -qxE 'state=(active|partial)'; then
+      sb_device_ok=1
+    fi
+    sb_conflict=""
+    standalone="/data/adb/modules/disable_strongbox"
+    wrapper="/data/adb/omk/keymint"
+    if [ -d "$standalone" ] && [ ! -f "$standalone/disable" ] && [ ! -f "$standalone/remove" ]; then
+      sb_conflict="module"
+    elif [ "$(omk_wrapper_owner "$wrapper")" = "foreign" ]; then
+      sb_conflict="wrapper"
+    fi
+    printf '===STRONGBOX_OFF===\n'
+    printf 'enabled=%s\nroot_ok=%s\ndevice_ok=%s\nomk_ok=%s\nconflict=%s\n' \
+      "$sb_off_enabled" "$sb_root_ok" "$sb_device_ok" "$sb_omk" "$sb_conflict"
+    printf '%s\n' "$sb_off_status"
     ;;
 
   list-pkgs)
@@ -1598,6 +1609,23 @@ case "$cmd" in
     exit 1
     ;;
 
+  sb-disable)
+    case "${2:-}" in
+      0|1) ;;
+      *) echo "usage: $0 sb-disable <0|1>" >&2; exit 1 ;;
+    esac
+    ensure_state_dir || exit 1
+    rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
+    trap '_rc=$?; rm -f "${SB_OFF_FLAG}.tmp.$$"; rkp_lock_release; exit "$_rc"' EXIT
+    trap 'exit 143' HUP INT TERM
+    if [ "$2" = "1" ]; then
+      write_file_atomic "$SB_OFF_FLAG" "" 0644
+    else
+      rm -f "$SB_OFF_FLAG"
+    fi
+    exit $?
+    ;;
+
   sb-generate)
     ensure_state_dir || exit 1
     rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
@@ -1768,7 +1796,7 @@ case "$cmd" in
     ;;
 
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-generate|sb-remove|sb-restore|read-log|clear-log}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log}" >&2
     exit 2
     ;;
 esac

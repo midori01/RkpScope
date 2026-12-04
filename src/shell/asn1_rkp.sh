@@ -535,6 +535,35 @@ omk_toml_edit_mfr() {
   return 0
 }
 
+omk_wrapper_owner() {
+  if [ -f "$1" ] && [ ! -L "$1" ]; then
+    case "$(sed -n '2p;2q' "$1")" in
+      '# Managed by rkp_scope') printf '%s\n' rkp_scope; return ;;
+      '# Managed by disable_strongbox module') printf '%s\n' disable_strongbox; return ;;
+    esac
+  fi
+  if [ -e "$1" ] || [ -L "$1" ]; then
+    printf '%s\n' foreign
+  fi
+}
+
+eval_omk_strongbox_gating() {
+  sb_prov=${1-$(read_state_field "provider")}
+  if [ "$sb_prov" != "omk" ]; then
+    sb_omk=0
+    sb_omk_reason="provider"
+  elif [ ! -d "$OMK_MOD_DIR" ] || [ -f "$OMK_MOD_DIR/disable" ] || [ -f "$OMK_MOD_DIR/remove" ]; then
+    sb_omk=0
+    sb_omk_reason="module"
+  elif [ ! -d "$OMK_DIR" ]; then
+    sb_omk=0
+    sb_omk_reason="dir"
+  else
+    sb_omk=1
+    sb_omk_reason="none"
+  fi
+}
+
 # Serializes alignment and keybox edits with a kernel flock on fd 9.
 # Returns 0 when locked (or when no flock tool exists), 1 on timeout.
 rkp_lock_acquire() {

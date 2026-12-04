@@ -11,7 +11,7 @@ OUT_NAME="RKP-Scope-${VERSION}.zip"
 STAGE_DIR="build/stage"
 
 rm -rf "$STAGE_DIR"
-mkdir -p build dist "$STAGE_DIR/zygisk"
+mkdir -p build dist "$STAGE_DIR/zygisk" "$STAGE_DIR/bin" "$STAGE_DIR/lib"
 
 # 1. Host / device unit tests (C++ policy engine and POSIX shell DER/CBOR parser)
 HOST_CXX="${CXX:-$(command -v clang++ || command -v g++)}"
@@ -71,7 +71,8 @@ fi
 # 2. Shell & WebUI syntax checks
 for script in src/shell/asn1_rkp.sh src/shell/post-fs-data.sh src/shell/service.sh \
               src/shell/action.sh src/shell/customize.sh src/shell/uninstall.sh \
-              src/shell/webui_ctrl.sh; do
+              src/shell/webui_ctrl.sh src/shell/strongbox_off.sh \
+              src/shell/post-mount.sh src/shell/boot-completed.sh; do
     bash -n "$script"
 done
 if command -v node >/dev/null 2>&1; then
@@ -122,6 +123,11 @@ if [ -n "$NDK_ROOT" ]; then
         src/native/zygisk_entry.cpp \
         -ldl -lm -lc \
         -o "$STAGE_DIR/zygisk/arm64-v8a.so"
+    "$TARGET_CC" -shared -fPIC -O2 -fvisibility=hidden -Wl,-soname,libomk_nosb.so \
+        -Wl,-z,max-page-size=16384 -s src/native/strongbox/omk_nosb.c -ldl \
+        -o "$STAGE_DIR/lib/libomk_nosb.so"
+    "$TARGET_CC" -fPIE -pie -O2 -Wl,-z,max-page-size=16384 -s \
+        src/native/strongbox/omk_db_clean.c -ldl -o "$STAGE_DIR/bin/omk_db_clean"
 elif [ -f "$TERMUX_LIB/crtbegin_so.o" ] && [ -d /system/lib64 ]; then
     clang_rt="$(clang++ --print-libgcc-file-name)"
     clang++ \
@@ -143,6 +149,19 @@ elif [ -f "$TERMUX_LIB/crtbegin_so.o" ] && [ -d /system/lib64 ]; then
         -L/system/lib64 -ldl -lm -lc \
         -o "$STAGE_DIR/zygisk/arm64-v8a.so"
     rm -f build/zygisk_entry.o
+
+    clang --target=aarch64-linux-android24 -fPIC -O2 -fvisibility=hidden \
+        -c src/native/strongbox/omk_nosb.c -o build/omk_nosb.o
+    ld.lld -shared -s --no-undefined -soname libomk_nosb.so -z max-page-size=16384 \
+        "$TERMUX_LIB/crtbegin_so.o" build/omk_nosb.o "$clang_rt" "$TERMUX_LIB/crtend_so.o" \
+        -L/system/lib64 -ldl -lc -o "$STAGE_DIR/lib/libomk_nosb.so"
+
+    clang --target=aarch64-linux-android24 -fPIE -O2 \
+        -c src/native/strongbox/omk_db_clean.c -o build/omk_db_clean.o
+    ld.lld -pie -s --no-undefined --dynamic-linker /system/bin/linker64 -z max-page-size=16384 \
+        "$TERMUX_LIB/crtbegin_dynamic.o" build/omk_db_clean.o "$clang_rt" "$TERMUX_LIB/crtend_android.o" \
+        -L/system/lib64 -ldl -lc -o "$STAGE_DIR/bin/omk_db_clean"
+    rm -f build/omk_nosb.o build/omk_db_clean.o
 else
     echo "ERROR: Set ANDROID_NDK_ROOT / ANDROID_NDK_HOME or run inside Termux with Clang + ld.lld." >&2
     exit 1
@@ -172,6 +191,23 @@ fi
 exports="$("$NM_BIN" -D --defined-only "$STAGE_DIR/zygisk/arm64-v8a.so")"
 printf '%s\n' "$exports" | grep -q "zygisk_module_entry" || { echo "Missing zygisk_module_entry" >&2; exit 1; }
 printf '%s\n' "$exports" | grep -q "zygisk_companion_entry" || { echo "Missing zygisk_companion_entry" >&2; exit 1; }
+
+for helper in "$STAGE_DIR/lib/libomk_nosb.so" "$STAGE_DIR/bin/omk_db_clean"; do
+    dyn="$("$READELF_BIN" -d "$helper")"
+    needed="$(printf '%s\n' "$dyn" | grep NEEDED)"
+    printf '%s DT_NEEDED:\n%s\n' "${helper##*/}" "$needed"
+    if printf '%s\n' "$dyn" | grep -qE "RUNPATH|RPATH"; then
+        echo "ERROR: Unexpected RUNPATH/RPATH in $helper" >&2
+        exit 1
+    fi
+    if printf '%s\n' "$needed" | grep -qvE '\[(libdl|libc|libm)\.so\]$'; then
+        echo "ERROR: Unexpected dependency in $helper" >&2
+        exit 1
+    fi
+done
+exports="$("$NM_BIN" -D --defined-only "$STAGE_DIR/lib/libomk_nosb.so")"
+printf '%s\n' "$exports" | grep -q ' AServiceManager_isDeclared$' || { echo "Missing AServiceManager_isDeclared" >&2; exit 1; }
+printf '%s\n' "$exports" | grep -q ' dlsym$' || { echo "Missing dlsym" >&2; exit 1; }
 
 # 5. Bionic dlopen(RTLD_NOW) + dlsym smoke test when running natively on Android arm64
 if [ "$(uname -m)" = "aarch64" ] && [ -d /system/lib64 ] && command -v clang >/dev/null 2>&1; then
@@ -207,6 +243,7 @@ cp -R src/webroot "$STAGE_DIR/webroot"
 cp module.prop.in "$STAGE_DIR/module.prop"
 cp src/shell/asn1_rkp.sh "$STAGE_DIR/asn1_rkp.sh"
 cp src/shell/post-fs-data.sh "$STAGE_DIR/post-fs-data.sh"
+cp src/shell/{strongbox_off,post-mount,boot-completed}.sh "$STAGE_DIR/"
 cp src/shell/service.sh "$STAGE_DIR/service.sh"
 cp src/shell/action.sh "$STAGE_DIR/action.sh"
 cp src/shell/customize.sh "$STAGE_DIR/customize.sh"
@@ -218,6 +255,10 @@ cp build/kbtool.jar "$STAGE_DIR/kbtool.jar"
 chmod 0755 \
     "$STAGE_DIR/webroot" \
     "$STAGE_DIR/post-fs-data.sh" \
+    "$STAGE_DIR/strongbox_off.sh" \
+    "$STAGE_DIR/post-mount.sh" \
+    "$STAGE_DIR/boot-completed.sh" \
+    "$STAGE_DIR/bin/omk_db_clean" \
     "$STAGE_DIR/service.sh" \
     "$STAGE_DIR/action.sh" \
     "$STAGE_DIR/uninstall.sh" \
@@ -233,6 +274,7 @@ chmod 0644 \
     "$STAGE_DIR/webroot/styles.css" \
     "$STAGE_DIR/webroot/app.js" \
     "$STAGE_DIR/zygisk/arm64-v8a.so" \
+    "$STAGE_DIR/lib/libomk_nosb.so" \
     "$STAGE_DIR/META-INF/com/google/android/updater-script"
 
 find "$STAGE_DIR" -type d -exec chmod 0755 {} +

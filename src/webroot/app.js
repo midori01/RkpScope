@@ -121,7 +121,32 @@
         skipped > 0
           ? `Force-stopped ${stopped} app(s); ${failed} failed (${skipped} protected skipped).`
           : `Force-stopped ${stopped} app(s); ${failed} failed.`,
-      sbTitle: "StrongBox keybox",
+      sbTitle: "StrongBox",
+      sbOffTitle: "Disable StrongBox",
+      sbOffDesc: "Turn off hardware-backed StrongBox after reboot.",
+      sbOffStatus: { off: "Off", pending: "Starting", active: "Active", partial: "Partial", conflict: "Conflict", unsupported: "Unsupported", failed: "Failed", auto_off: "Automatically turned off" },
+      sbOffGating: {
+        root: "Requires KernelSU. APatch and Magisk are not supported.",
+        device: "Supported only on Pixel devices with a Titan security chip (citadel).",
+        omk: "Requires Oh My Keymint. TrickyStore and TEESimulator are not supported.",
+        module: "Remove the standalone Disable StrongBox module first.",
+        wrapper: "/data/adb/omk/keymint is managed by something else.",
+        wrapperFailed: "Could not install the OMK keymint wrapper.",
+        omk_layout: "Oh My Keymint's layout is not recognized (OMK may have been updated). No keys were purged.",
+        helpers: "RKP Scope's StrongBox helpers are missing. Reinstall the module.",
+        overlay: "Could not prepare the vendor overlay.",
+        manifest: "The vendor manifest could not be filtered safely.",
+        mount: "The overlay was not mounted. Disable StrongBox needs a KernelSU metamodule that supports whiteouts.",
+        db: "Could not back up or clean the OMK database; nothing was changed.",
+        citadel: "Could not stop the StrongBox KeyMint service (citadel).",
+        keystore2: "keystore2 did not come back after the restart.",
+      },
+      sbOffReboot: "Reboot to apply",
+      sbOffRestoreReboot: "Reboot to restore StrongBox.",
+      sbOffAuto: "Disable StrongBox was turned off automatically because the previous boot did not complete.",
+      confirmSbOff: "Disable StrongBox after reboot?\n\nSome apps that require StrongBox may stop working. Apps will lose StrongBox-backed keys. Legacy StrongBox keys in OMK keymaster.db will be purged, including keys created under a StrongBox keybox. A backup is saved to /data/adb/omk/keymaster.db.pre_nosb.bak right before purging. Turning StrongBox back on does not bring those keys back.\n\nkeybox_strongbox.xml is kept but unused. Disable StrongBox turns itself off if a boot does not complete or an overlay or database step fails.",
+      sbKeyboxTitle: "StrongBox keybox",
+      sbKeyboxUnused: "StrongBox is disabled, so this keybox is not used. The file is kept and is used again after StrongBox is re-enabled.",
       sbDesc: "Optional separate keybox for StrongBox (/data/misc/keystore/omk/keybox_strongbox.xml).",
       sbStatusLabel: "Status",
       sbStatusNone: "Not set: StrongBox follows the TEE keybox",
@@ -331,7 +356,32 @@
         skipped > 0
           ? `${stopped} 件を強制停止、${failed} 件失敗しました（保護対象 ${skipped} 件スキップ）。`
           : `${stopped} 件を強制停止、${failed} 件失敗しました。`,
-      sbTitle: "StrongBox keybox",
+      sbTitle: "StrongBox",
+      sbOffTitle: "StrongBox を無効化",
+      sbOffDesc: "再起動後にハードウェアの StrongBox を無効にします。",
+      sbOffStatus: { off: "オフ", pending: "起動中", active: "適用済み", partial: "一部適用", conflict: "競合", unsupported: "非対応", failed: "失敗", auto_off: "自動でオフ" },
+      sbOffGating: {
+        root: "KernelSU が必要です。APatch と Magisk には対応していません。",
+        device: "Titan セキュリティチップ（citadel）搭載の Pixel 端末のみ対応しています。",
+        omk: "Oh My Keymint が必要です。TrickyStore と TEESimulator には対応していません。",
+        module: "先に単体版の Disable StrongBox モジュールを削除してください。",
+        wrapper: "/data/adb/omk/keymint は他のモジュールなどによって管理されています。",
+        wrapperFailed: "OMK keymint ラッパーをインストールできませんでした。",
+        omk_layout: "Oh My Keymint の構成を認識できません（OMK が更新された可能性があります）。鍵は削除していません。",
+        helpers: "RKP Scope の StrongBox ヘルパーが見つかりません。モジュールを再インストールしてください。",
+        overlay: "ベンダーオーバーレイを準備できませんでした。",
+        manifest: "ベンダーマニフェストを安全に加工できませんでした。",
+        mount: "オーバーレイがマウントされませんでした。ホワイトアウトに対応した KernelSU メタモジュールが必要です。",
+        db: "OMK データベースのバックアップまたは整理に失敗したため、何も変更していません。",
+        citadel: "StrongBox KeyMint サービス（citadel）を停止できませんでした。",
+        keystore2: "再起動後に keystore2 が復帰しませんでした。",
+      },
+      sbOffReboot: "再起動して適用",
+      sbOffRestoreReboot: "再起動して StrongBox を元に戻してください。",
+      sbOffAuto: "前回の起動が完了しなかったため、StrongBox の無効化を自動でオフにしました。",
+      confirmSbOff: "再起動後に StrongBox を無効化しますか？\n\nStrongBox を必須とする一部のアプリは動作しなくなる場合があります。アプリは StrongBox で保護された鍵を失います。StrongBox keybox で作成した鍵を含め、OMK の keymaster.db にある既存の StrongBox 鍵が削除されます。削除の直前に /data/adb/omk/keymaster.db.pre_nosb.bak にバックアップを保存します。StrongBox を再度有効にしても鍵は戻りません。\n\nkeybox_strongbox.xml は保持されますが、無効化中は使用されません。起動が完了しない場合や、オーバーレイまたはデータベースの処理に失敗した場合、この設定は自動でオフになります。",
+      sbKeyboxTitle: "StrongBox keybox",
+      sbKeyboxUnused: "StrongBox が無効なため、この keybox は使用されません。ファイルは保持され、StrongBox を再度有効にすると使用されます。",
       sbDesc: "StrongBox 用の個別 keybox（/data/misc/keystore/omk/keybox_strongbox.xml）を管理します。",
       sbStatusLabel: "状態",
       sbStatusNone: "未設定: StrongBox は TEE keybox に追従します",
@@ -483,6 +533,22 @@
     backup: "0",
   };
 
+  const DEFAULT_STRONGBOX_OFF = {
+    enabled: "0",
+    state: "off",
+    vintf: "",
+    pm: "",
+    sm: "",
+    citadel: "",
+    ks2: "",
+    preload: "",
+    reason: "",
+    root_ok: "0",
+    device_ok: "0",
+    omk_ok: "0",
+    conflict: "",
+  };
+
   const PROVIDER_LABELS = {
     omk: "Oh My Keymint",
     tricky_store: "TrickyStore",
@@ -518,6 +584,7 @@
       conf: Object.assign({}, DEFAULT_CONF),
       keybox: { rkp_status: "none", live_rkp_mfr: "" },
       strongbox: Object.assign({}, DEFAULT_STRONGBOX),
+      strongbox_off: Object.assign({}, DEFAULT_STRONGBOX_OFF),
       props: {},
       scopeMode: "none",
       omkMfr: "",
@@ -730,6 +797,7 @@
       conf: Object.assign({}, DEFAULT_CONF, parseKvLines(sec.CONF)),
       keybox: Object.assign({ rkp_status: "none", live_rkp_mfr: "" }, parseKvLines(sec.KEYBOX)),
       strongbox: Object.assign({}, DEFAULT_STRONGBOX, parseKvLines(sec.STRONGBOX)),
+      strongbox_off: Object.assign({}, DEFAULT_STRONGBOX_OFF, parseKvLines(sec.STRONGBOX_OFF)),
       props: parseKvLines(sec.PROPS),
       scopeMode: "none",
       omkMfr: "",
@@ -1328,9 +1396,18 @@
     document.querySelectorAll("#cfg-list input[data-conf-key]").forEach((el) => {
       el.disabled = busy;
     });
-    document.getElementById("btn-sb-generate").disabled = busy;
-    document.getElementById("btn-sb-remove").disabled = busy || sb.present !== "1";
-    document.getElementById("btn-sb-restore").disabled = busy || sb.backup !== "1";
+    const sbOff = state.snapshot.strongbox_off;
+    const sbEnabled = sbOff.enabled === "1";
+    const sbApplied = sbOff.state === "active" || (sbOff.state === "partial" && sbOff.preload === "ACTIVE");
+    const sbToggle = document.getElementById("sb-off-toggle");
+    sbToggle.disabled = busy || (!sbEnabled && (sbOff.root_ok !== "1" || sbOff.device_ok !== "1" || sbOff.omk_ok !== "1" || Boolean(sbOff.conflict)));
+    if (!busy) {
+      sbToggle.defaultChecked = sbEnabled;
+      sbToggle.checked = sbEnabled;
+    }
+    document.getElementById("btn-sb-generate").disabled = busy || sbApplied;
+    document.getElementById("btn-sb-remove").disabled = busy || sbApplied || sb.present !== "1";
+    document.getElementById("btn-sb-restore").disabled = busy || sbApplied || sb.backup !== "1";
     document.getElementById("btn-check-revocation").disabled = busy || !hasRevTarget;
     document.getElementById("btn-clear-log").disabled = busy;
     const activePkg = state.activePkg;
@@ -1651,6 +1728,37 @@
     const visible = sb.omk === "1";
 
     document.getElementById("sb-title").textContent = strings.sbTitle;
+    const off = s.strongbox_off;
+    const enabled = off.enabled === "1";
+    const applied = off.state === "active" || (off.state === "partial" && off.preload === "ACTIVE");
+    let gate = off.conflict;
+    if (gate !== "module") {
+      if (off.root_ok !== "1") gate = "root";
+      else if (off.device_ok !== "1") gate = "device";
+      else if (off.omk_ok !== "1") gate = "omk";
+    }
+    document.getElementById("sb-off-title").textContent = strings.sbOffTitle;
+    document.getElementById("sb-off-desc").textContent = strings.sbOffDesc;
+    document.getElementById("sb-off-row").classList.toggle("sb-dimmed", !enabled && Boolean(gate));
+    document.getElementById("sb-off-status").textContent =
+      `${strings.sbOffStatus[off.state]} · VINTF=${off.vintf || "-"}, PM=${off.pm || "-"}, SM=${off.sm || "-"}, citadel=${off.citadel || "-"}, keystore2=${off.ks2 || "-"}, preload=${off.preload || "-"}`;
+    const gateNote = document.getElementById("sb-off-gating");
+    const reason = ["unsupported", "conflict", "failed"].includes(off.state) ? off.reason || gate : gate;
+    gateNote.textContent = strings.sbOffGating[off.state === "failed" && reason === "wrapper" ? "wrapperFailed" : reason] || "";
+    gateNote.classList.toggle("hidden", !reason);
+    const rebootNote = document.getElementById("sb-off-reboot");
+    const restore = off.state === "failed" && ["mount", "db", "wrapper", "citadel", "keystore2"].includes(off.reason);
+    const apply = enabled ? !applied && !gate && off.state !== "pending" : applied;
+    rebootNote.textContent = restore ? strings.sbOffRestoreReboot : strings.sbOffReboot;
+    rebootNote.classList.toggle("hidden", !restore && !apply);
+    const autoNote = document.getElementById("sb-off-auto");
+    autoNote.textContent = strings.sbOffAuto;
+    autoNote.classList.toggle("hidden", off.state !== "auto_off");
+    const unusedNote = document.getElementById("sb-keybox-unused");
+    unusedNote.textContent = strings.sbKeyboxUnused;
+    unusedNote.classList.toggle("hidden", !applied);
+    document.getElementById("sb-keybox").classList.toggle("sb-dimmed", applied);
+    document.getElementById("sb-keybox-title").textContent = strings.sbKeyboxTitle;
     document.getElementById("sb-desc").textContent = strings.sbDesc;
     document.getElementById("sb-kind-pill").classList.toggle("hidden", !visible);
     document.getElementById("sb-gating-note").classList.toggle("hidden", visible);
@@ -2539,6 +2647,15 @@
         throw err;
       }
     };
+
+    bindMutation(["sb-off-toggle"], async () => {
+      const toggle = document.getElementById("sb-off-toggle");
+      const next = toggle.checked;
+      if (next && !window.confirm(t().confirmSbOff)) return;
+      await execRoot(ctrlCmd(["sb-disable", next ? "1" : "0"]));
+      state.snapshot.strongbox_off.enabled = next ? "1" : "0";
+      await refreshAll(true);
+    }, "onchange");
 
     bindMutation(["btn-sb-generate"], () =>
       runSbAction("sb-generate", t().confirmSbGenerate, t().toastSbGenerated)

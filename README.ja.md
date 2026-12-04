@@ -47,6 +47,12 @@ WebUI のアプリ別選択肢:
 - **失効チェック**: 手動実行専用で、**失効チェック**をタップしたときのみ動作します（ブート時やタブ表示時には通信しません）。HTTPS で Google の構成証明失効リスト（`https://android.googleapis.com/attestation/status`）を取得し、有効な keybox と StrongBox keybox 内の全証明書シリアルを照合します（ローカル生成の `DeviceID="strongbox-local"` チェーンはスキップ）。直近で成功した結果は対象ファイルの SHA-256 ハッシュとともに `/data/adb/rkp_scope/revocation.last` へ保存され、keybox ファイルが変更されるまで表示されます。Google の公開失効リストに対してシリアルを照合するのみであり、一致なしでも keybox が未失効・有効であることを保証するものではありません。
 - **対応環境**: Keybox 証明書関連機能には Android 8.0 以上（`kbtool` は API 26 対応）が必要です。
 
+### StrongBox の無効化
+
+- **StrongBox を無効化**は再起動後に適用されます。Titan セキュリティチップ（citadel）搭載の Pixel 端末で、Oh My Keymint と、オーバーレイのホワイトアウトに対応した KernelSU メタモジュール（mountify など）が必要です。単体版の Disable StrongBox モジュールは先に削除してください。OMK の keymint ラッパーが他で管理されている場合も適用できません。
+- StrongBox を必須とする一部のアプリは動作しなくなる場合があります。アプリは StrongBox で保護された鍵を失います。OMK にある既存の StrongBox 鍵は削除され（バックアップ先は `/data/adb/omk/keymaster.db.pre_nosb.bak`）、StrongBox を再度有効にしても戻りません。個別の StrongBox keybox は再利用できるよう保持されます。
+- 前回の起動が完了しなかった場合、次回の起動時にこの設定は自動でオフになります。カードには適用状況と再起動の要否が表示されます。
+
 ### StrongBox keybox（Oh My Keymint 専用）
 
 - **Oh My Keymint** が有効なプロバイダとして動作しており、モジュールが有効（無効化・削除予定でない）かつ `/data/misc/keystore/omk` が存在する場合にのみ利用できます。**TrickyStore** と **TEESimulator** には個別の StrongBox keybox がないため、操作ボタンの代わりに案内メッセージが表示されます。
@@ -63,7 +69,7 @@ keybox を切り替えたら、WebUI の **即時適用（Hot Apply）** を選�
 
 keybox のメーカーを切り替えた場合、プロバイダ側で旧 keybox に紐づく鍵が失効すると、Keystore スコープ内のアプリで再ログインや生体認証・決済の再登録が必要になることがあります。検出にシビアな用途では再起動を推奨します。また、端末 ID をメモリにキャッシュする古い OMK ビルドでは KeyMint の再起動や端末の再起動が必要になる場合があります。
 
-ホットインストール対応インストーラ（`KSU_HAS_HOT_INSTALL`）を備えた KernelSU では、アプリからのインストール時に現在のモジュールが有効かつこのブートで実行済みで、削除予定がなく、`arm64-v8a.so` が同一であれば更新が即時に適用されます。他のマネージャーや条件では再起動が必要です。
+ホットインストール対応インストーラ（`KSU_HAS_HOT_INSTALL`）を備えた KernelSU では、アプリからのインストール時に現在のモジュールが有効かつこのブートで実行済みで、削除予定がなく、`arm64-v8a.so` が同一であれば更新が即時に適用されます。このブートで StrongBox の無効化が適用されている間は、ホットインストールを行いません。他のマネージャーや条件では再起動が必要です。
 
 ## 背景と解決する課題
 

@@ -7,6 +7,11 @@ fi
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+set_perm "$MODPATH/post-mount.sh" 0 0 0755
+set_perm "$MODPATH/boot-completed.sh" 0 0 0755
+set_perm "$MODPATH/strongbox_off.sh" 0 0 0755
+set_perm "$MODPATH/bin/omk_db_clean" 0 0 0755
+set_perm "$MODPATH/lib/libomk_nosb.so" 0 0 0644
 set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
@@ -60,6 +65,7 @@ if [ "${KSU_HAS_HOT_INSTALL:-}" = "true" ] && [ "${BOOTMODE:-false}" = "true" ] 
    [ -d "$LIVE_MODPATH" ] && [ ! -f "$LIVE_MODPATH/disable" ] &&
    [ ! -f "$LIVE_MODPATH/remove" ] && [ -f "$LIVE_MODPATH/zygisk/arm64-v8a.so" ] &&
    cmp -s "$LIVE_MODPATH/zygisk/arm64-v8a.so" "$MODPATH/zygisk/arm64-v8a.so" &&
+   [ ! -d "$LIVE_MODPATH/system" ] &&
    [ -f "$STATE_DIR/boot.state" ] &&
    [ "$(head -n 1 "$STATE_DIR/boot.state")" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then
   export MODULE_HOT_INSTALL_REQUEST=true

@@ -393,6 +393,7 @@ printf 'ro.product.vendor.manufacturer=Google\n' > "$TMP/pfs/vendor_build.prop"
 cp "$ROOT/src/shell/asn1_rkp.sh" "$TMP/pfs/mod/"
 cp "$ROOT/src/config/detectors.list" "$TMP/pfs/mod/"
 cp "$ROOT/module.prop.in" "$TMP/pfs/mod/module.prop"
+printf 'exit 0\n' > "$TMP/pfs/mod/strongbox_off.sh"
 sed \
   -e "s|/data/adb/rkp_scope|$TMP/pfs/state|g" \
   -e "s|/data/misc/keystore/omk|$TMP/pfs/omk|g" \

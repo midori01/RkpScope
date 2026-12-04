@@ -641,6 +641,25 @@ button, input {
   margin-bottom: 12px;
 }
 
+#sb-off-status {
+  margin-top: 8px;
+}
+
+#sb-keybox {
+  border-top: 1px solid var(--outlineVariant);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+
+#sb-keybox-title {
+  font-size: 14px;
+  margin: 0;
+}
+
+#sb-card .sb-dimmed {
+  opacity: 0.55;
+}
+
 .kb-action-row {
   margin-top: 12px;
 }
