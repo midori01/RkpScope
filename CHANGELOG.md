@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.7.1
+
+- Keybox certificate names are shown readably. Attributes such as `serialNumber` and `title` in factory keyboxes were shown as long hex strings that widened the Keybox tab and pushed the bottom navigation off-centre; long names now also wrap. Thanks to @debiansid (#1).
+- The StrongBox card now states that it requires Oh My Keymint, and its notes give the specific reason when OMK is not usable.
+- Disable StrongBox status files and the alignment lock file are created with mode 0644 instead of 0666.
+
 ## 1.7.0
 
 - Added **Disable StrongBox** to the Keybox tab for KernelSU on Pixel devices with a Titan security chip (citadel) and Oh My Keymint. The toggle applies after reboot, turns itself off if boot fails to complete, and detects conflicts with the standalone Disable StrongBox module or a foreign OMK keymint wrapper. Some apps that require StrongBox may stop working.

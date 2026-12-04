@@ -578,6 +578,7 @@ rkp_lock_acquire() {
     return 0
   fi
   { command exec 9>"$lk_dir/.align.lock"; } 2>/dev/null || return 0
+  chmod 0644 "$lk_dir/.align.lock" 2>/dev/null
   lk_i=0
   while ! $lk_cmd -n 9 9>&9 2>/dev/null; do
     if [ "$lk_i" -ge "$lk_wait" ]; then

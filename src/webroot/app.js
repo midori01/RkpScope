@@ -122,13 +122,14 @@
           ? `Force-stopped ${stopped} app(s); ${failed} failed (${skipped} protected skipped).`
           : `Force-stopped ${stopped} app(s); ${failed} failed.`,
       sbTitle: "StrongBox",
+      sbCardDesc: "Oh My Keymint only.",
       sbOffTitle: "Disable StrongBox",
       sbOffDesc: "Turn off hardware-backed StrongBox after reboot.",
       sbOffStatus: { off: "Off", pending: "Starting", active: "Active", partial: "Partial", conflict: "Conflict", unsupported: "Unsupported", failed: "Failed", auto_off: "Automatically turned off" },
       sbOffGating: {
         root: "Requires KernelSU. APatch and Magisk are not supported.",
         device: "Supported only on Pixel devices with a Titan security chip (citadel).",
-        omk: "Requires Oh My Keymint. TrickyStore and TEESimulator are not supported.",
+        omk: "Oh My Keymint is not active.",
         module: "Remove the standalone Disable StrongBox module first.",
         wrapper: "/data/adb/omk/keymint is managed by something else.",
         wrapperFailed: "Could not install the OMK keymint wrapper.",
@@ -161,9 +162,9 @@
       sbGenerateBtn: "Generate self-signed",
       sbRemoveBtn: "Remove",
       sbRestoreBtn: "Restore backup",
-      sbGatingDefault: "A separate StrongBox keybox is only supported by Oh My Keymint.",
-      sbGatingModule: "A separate StrongBox keybox is only supported by Oh My Keymint (module is missing or disabled).",
-      sbGatingDir: "A separate StrongBox keybox is only supported by Oh My Keymint (/data/misc/keystore/omk directory not found).",
+      sbGatingDefault: "Oh My Keymint is not the active keybox provider.",
+      sbGatingModule: "The Oh My Keymint module is missing or disabled.",
+      sbGatingDir: "The Oh My Keymint directory (/data/misc/keystore/omk) was not found.",
       confirmSbGenerate: "Generate a local self-signed StrongBox keybox (EC P-256 + RSA 2048)?\n\nAny existing non-local keybox_strongbox.xml is backed up first. OMK retires keys created under the previous StrongBox identity and restoring the XML later does not bring those keys back.",
       confirmSbRemove: "Remove keybox_strongbox.xml so StrongBox follows the TEE keybox?\n\nOMK retires keys created under the previous StrongBox identity and restoring the XML later does not bring those keys back.",
       confirmSbRestore: "Restore keybox_strongbox.xml from backup?\n\nOMK retires keys created under the previous StrongBox identity and restoring the XML later does not bring those keys back.",
@@ -357,13 +358,14 @@
           ? `${stopped} 件を強制停止、${failed} 件失敗しました（保護対象 ${skipped} 件スキップ）。`
           : `${stopped} 件を強制停止、${failed} 件失敗しました。`,
       sbTitle: "StrongBox",
+      sbCardDesc: "Oh My Keymint 専用です。",
       sbOffTitle: "StrongBox を無効化",
       sbOffDesc: "再起動後にハードウェアの StrongBox を無効にします。",
       sbOffStatus: { off: "オフ", pending: "起動中", active: "適用済み", partial: "一部適用", conflict: "競合", unsupported: "非対応", failed: "失敗", auto_off: "自動でオフ" },
       sbOffGating: {
         root: "KernelSU が必要です。APatch と Magisk には対応していません。",
         device: "Titan セキュリティチップ（citadel）搭載の Pixel 端末のみ対応しています。",
-        omk: "Oh My Keymint が必要です。TrickyStore と TEESimulator には対応していません。",
+        omk: "Oh My Keymint が有効になっていません。",
         module: "先に単体版の Disable StrongBox モジュールを削除してください。",
         wrapper: "/data/adb/omk/keymint は他のモジュールなどによって管理されています。",
         wrapperFailed: "OMK keymint ラッパーをインストールできませんでした。",
@@ -396,9 +398,9 @@
       sbGenerateBtn: "自己署名を生成",
       sbRemoveBtn: "削除",
       sbRestoreBtn: "バックアップから復元",
-      sbGatingDefault: "個別の StrongBox keybox は Oh My Keymint でのみサポートされています。",
-      sbGatingModule: "個別の StrongBox keybox は Oh My Keymint でのみサポートされています（モジュールが未導入または無効です）。",
-      sbGatingDir: "個別の StrongBox keybox は Oh My Keymint でのみサポートされています（/data/misc/keystore/omk ディレクトリがありません）。",
+      sbGatingDefault: "Oh My Keymint が現在の keybox プロバイダではありません。",
+      sbGatingModule: "Oh My Keymint モジュールが未導入または無効です。",
+      sbGatingDir: "Oh My Keymint のディレクトリ（/data/misc/keystore/omk）が見つかりません。",
       confirmSbGenerate: "ローカル自己署名の StrongBox keybox（EC P-256 + RSA 2048）を生成しますか？\n\n既存の非ローカル keybox_strongbox.xml がある場合はバックアップされます。OMK は以前の StrongBox ID で作成された鍵を無効化するため、後で XML を復元してもそれらの鍵は戻りません。",
       confirmSbRemove: "keybox_strongbox.xml を削除し、StrongBox が TEE keybox に追従するようにしますか？\n\nOMK は以前の StrongBox ID で作成された鍵を無効化するため、後で XML を復元してもそれらの鍵は戻りません。",
       confirmSbRestore: "バックアップから keybox_strongbox.xml を復元しますか？\n\nOMK は以前の StrongBox ID で作成された鍵を無効化するため、後で XML を復元してもそれらの鍵は戻りません。",
@@ -1436,88 +1438,6 @@
     return strings.kbDaysAgo(Math.floor(diff / 86400));
   }
 
-  const DN_OID_NAMES = {
-    "2.5.4.5": "SERIALNUMBER",
-    "2.5.4.12": "TITLE",
-    "2.5.4.4": "SN",
-    "2.5.4.42": "GIVENNAME",
-    "2.5.4.43": "INITIALS",
-    "2.5.4.44": "GENERATION",
-    "2.5.4.46": "DNQ",
-    "1.2.840.113549.1.9.1": "E",
-  };
-
-  function decodeDerHexString(hex) {
-    if (!hex || hex.length < 4 || hex.length % 2 !== 0) return null;
-    const bytes = new Uint8Array(hex.length / 2);
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-    }
-    const tag = bytes[0];
-    if (![0x0c, 0x12, 0x13, 0x14, 0x16, 0x1e].includes(tag)) return null;
-    let len = bytes[1];
-    let hdr = 2;
-    if (len === 0x81) {
-      if (bytes.length < 3) return null;
-      len = bytes[2];
-      hdr = 3;
-    } else if (len === 0x82) {
-      if (bytes.length < 4) return null;
-      len = (bytes[2] << 8) | bytes[3];
-      hdr = 4;
-    } else if (len >= 0x80) {
-      return null;
-    }
-    if (hdr + len !== bytes.length) return null;
-    try {
-      const enc = tag === 0x1e ? "utf-16be" : "utf-8";
-      const text = new TextDecoder(enc, { fatal: true }).decode(bytes.subarray(hdr));
-      if (/[\x00-\x1f\x7f]/.test(text)) return null;
-      return text;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function formatCertDn(raw) {
-    if (!raw) return "-";
-    const out = [];
-    let start = 0;
-    let escaped = false;
-    let quoted = false;
-    const pushPart = (part, sep) => {
-      const eq = part.indexOf("=");
-      if (eq > 0) {
-        const key = part.slice(0, eq).trim();
-        const val = part.slice(eq + 1);
-        const mappedKey = DN_OID_NAMES[key] || key;
-        let mappedVal = val;
-        if (/^#[0-9a-fA-F]+$/.test(val)) {
-          const decoded = decodeDerHexString(val.slice(1));
-          if (decoded !== null) mappedVal = decoded;
-        }
-        out.push(`${mappedKey}=${mappedVal}${sep}`);
-      } else {
-        out.push(`${part}${sep}`);
-      }
-    };
-    for (let i = 0; i < raw.length; i++) {
-      const ch = raw[i];
-      if (escaped) {
-        escaped = false;
-      } else if (ch === "\\") {
-        escaped = true;
-      } else if (ch === "\"") {
-        quoted = !quoted;
-      } else if (!quoted && (ch === "," || ch === "+")) {
-        pushPart(raw.slice(start, i), ch);
-        start = i + 1;
-      }
-    }
-    pushPart(raw.slice(start), "");
-    return out.join("");
-  }
-
   function renderKeyboxTab() {
     const strings = t();
     const s = state.snapshot;
@@ -1750,7 +1670,7 @@
               meta.className = "kb-key-meta";
 
               const subjLine = document.createElement("div");
-              subjLine.textContent = `${strings.kbLeafSubject}: ${formatCertDn(leaf.subject)}`;
+              subjLine.textContent = `${strings.kbLeafSubject}: ${leaf.subject || "-"}`;
               const serLine = document.createElement("div");
               serLine.className = "kb-key-mono";
               serLine.textContent = `${strings.kbSerial}: ${leaf.serial || "-"}`;
@@ -1774,10 +1694,10 @@
                   item.className = "kb-cert-item";
                   const subEl = document.createElement("div");
                   subEl.className = "kb-cert-sub";
-                  subEl.textContent = `[${idx}] ${formatCertDn(c.subject)}`;
+                  subEl.textContent = `[${idx}] ${c.subject || "-"}`;
                   const issEl = document.createElement("div");
                   issEl.className = "kb-cert-line";
-                  issEl.textContent = `${strings.kbCertIssuer}: ${formatCertDn(c.issuer)}`;
+                  issEl.textContent = `${strings.kbCertIssuer}: ${c.issuer || "-"}`;
                   const cSerEl = document.createElement("div");
                   cSerEl.className = "kb-cert-line";
                   cSerEl.textContent = `${strings.kbSerial}: ${c.serial || "-"}`;
@@ -1810,6 +1730,7 @@
     const visible = sb.omk === "1";
 
     document.getElementById("sb-title").textContent = strings.sbTitle;
+    document.getElementById("sb-card-desc").textContent = strings.sbCardDesc;
     const off = s.strongbox_off;
     const enabled = off.enabled === "1";
     const applied = off.state === "active" || (off.state === "partial" && off.preload === "ACTIVE");

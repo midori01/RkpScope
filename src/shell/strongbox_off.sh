@@ -28,7 +28,7 @@ write_status() {
   printf 'state=%s\nreason=%s\nvintf=%s\npm=%s\nsm=%s\ncitadel=%s\nks2=%s\npreload=%s\ntime=%s\n' \
     "$1" "$2" "${vintf_ok:-}" "${pm_ok:-}" "${sm_ok:-}" "${citadel_state:-}" "${ks_state:-}" \
     "${preload:-}" "$(date +%s)" > "$tmp" &&
-    mv -f "$tmp" "$STATUS" || rm -f "$tmp"
+    chmod 0644 "$tmp" && mv -f "$tmp" "$STATUS" || rm -f "$tmp"
 }
 
 remove_managed_omk_wrapper() {
@@ -272,7 +272,8 @@ WEOF
       failure=db
     elif [ "$(omk_wrapper_owner "$OMK_WRAPPER")" != "foreign" ] &&
          mv -f "$wrapper_tmp" "$OMK_WRAPPER" &&
-         printf '%s\n' "$BOOT_ID" > "$APPLIED"; then
+         printf '%s\n' "$BOOT_ID" > "$APPLIED" &&
+         chmod 0644 "$APPLIED"; then
       failure=""
     fi
   fi
