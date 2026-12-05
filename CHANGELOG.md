@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+
+- **Disable StrongBox** keeps StrongBox hidden from apps after long uptime on SUSFS kernels. When the kernel evicted the VINTF and permission files from its cache, their SUSFS hidden-path marks were lost and detectors such as Duck Detector could see StrongBox in VINTF again. The files are now kept open so the marks persist.
+
 ## 1.8.0
 
 - **Disable StrongBox** now supports dedicated HIDL StrongBox Keymaster 4.x and dedicated AIDL StrongBox KeyMint devices alongside Pixel Citadel, with a whiteout-capable KernelSU metamodule such as mountify or NoMount. See the README for tested devices. Pixel behaviour is unchanged.

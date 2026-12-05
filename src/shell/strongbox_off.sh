@@ -7,6 +7,7 @@ LOG="$STATE_DIR/strongbox_off.log"
 PENDING="$STATE_DIR/strongbox_off.pending"
 APPLIED="$STATE_DIR/strongbox_off.applied"
 MODE_FILE="$STATE_DIR/strongbox_off.mode"
+PIN="$STATE_DIR/strongbox_off.pin"
 BOOT_ID="$(cat /proc/sys/kernel/random/boot_id)"
 OMK_WRAPPER="/data/adb/omk/keymint"
 CITADEL_XML="/vendor/etc/vintf/manifest/android.hardware.security.keymint-service-v3.citadel.xml"
@@ -23,6 +24,39 @@ BUSYBOX_BIN=$(detect_busybox)
 
 log() {
   printf '%s [%s] %s\n' "$(date +%H:%M:%S 2>/dev/null || echo boot)" "$phase" "$1" >> "$LOG"
+}
+
+sus_pin_alive() {
+  { read -r pin_pid pin_boot; } 2>/dev/null < "$PIN" &&
+    [ "$pin_boot" = "$BOOT_ID" ] &&
+    { tr '\000' '\n' < "/proc/$pin_pid/cmdline"; } 2>/dev/null | grep -qxF rkp_scope_strongbox_pin
+}
+
+pin_sus_paths() {
+  [ "$#" -gt 0 ] || return 0
+  sus_pin_alive && return 0
+  rm -f "$PIN" || return 1
+  "$BB" setsid "$BB" sh -c '
+    pin="$1" boot_id="$2"
+    shift 2
+    fd=3
+    for path do
+      eval "exec $fd<\"\$path\"" || exit 1
+      fd=$((fd + 1))
+    done
+    umask 022
+    tmp="$pin.tmp.$$"
+    if ! { printf "%s %s\n" "$$" "$boot_id" > "$tmp" && mv -f "$tmp" "$pin"; }; then
+      rm -f "$tmp"
+      exit 1
+    fi
+    while :; do sleep 86400; done
+  ' rkp_scope_strongbox_pin "$PIN" "$BOOT_ID" "$@" </dev/null >/dev/null 2>&1 &
+  pin_pid=$!
+  while [ ! -f "$PIN" ] && kill -0 "$pin_pid" 2>/dev/null; do
+    "$BB" usleep 10000
+  done
+  [ ! -f "$PIN" ] || log "pinned $# sus_path inodes (pid $pin_pid)"
 }
 
 write_status() {
@@ -155,16 +189,17 @@ EOF
 
   log "post-fs-data prepared successfully"
   if [ -x "$SUSFS" ]; then
-    sus_cnt=0
+    set --
     while IFS= read -r p; do
       if [ -e "$p" ] && "$SUSFS" add_sus_path "$p" >> "$LOG" 2>&1; then
-        sus_cnt=$((sus_cnt + 1))
+        set -- "$@" "$p"
       fi
     done <<EOF
 $perm_list
 $vintf_list
 EOF
-    log "ksu_susfs add_sus_path applied ($sus_cnt)"
+    pin_sus_paths "$@"
+    log "ksu_susfs add_sus_path applied ($#)"
   fi
   write_status pending ""
 }
@@ -311,16 +346,17 @@ post_fs_data() {
 
   log "post-fs-data prepared successfully"
   if [ -x "$SUSFS" ]; then
-    sus_cnt=0
+    set --
     for p in \
       "$PERMISSIONS_XML" \
       "$CITADEL_XML" \
       "$SHARESECRET_XML"; do
       if [ -e "$p" ] && "$SUSFS" add_sus_path "$p" >> "$LOG" 2>&1; then
-        sus_cnt=$((sus_cnt + 1))
+        set -- "$@" "$p"
       fi
     done
-    log "ksu_susfs add_sus_path applied ($sus_cnt/3)"
+    pin_sus_paths "$@"
+    log "ksu_susfs add_sus_path applied ($#/3)"
   else
     log "NOTE: ksu_susfs not found; relying on mountify only"
   fi
@@ -644,6 +680,9 @@ case "$phase" in
   boot-completed) boot_completed ;;
   cleanup)
     remove_managed_omk_wrapper
-    rm -f "$FLAG" "$STATUS" "$PENDING" "$APPLIED" "$MODE_FILE" "$LOG" "$LOG.prev"
+    if sus_pin_alive; then
+      kill -TERM "-$pin_pid" 2>/dev/null
+    fi
+    rm -f "$FLAG" "$STATUS" "$PENDING" "$APPLIED" "$MODE_FILE" "$PIN" "$LOG" "$LOG.prev"
     ;;
 esac
