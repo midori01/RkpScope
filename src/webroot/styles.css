@@ -843,6 +843,25 @@ button, input {
   margin-top: 2px;
 }
 
+.kb-prov-block {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--outlineVariant);
+}
+
+.kb-prov-title {
+  font-weight: 600;
+  color: var(--onSurface);
+  margin-bottom: 2px;
+}
+
+.kb-prov-warn {
+  margin-top: 4px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+}
+
 .btn-filled {
   background: var(--primary);
   color: var(--onPrimary);

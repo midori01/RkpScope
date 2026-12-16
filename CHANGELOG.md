@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.9.0
+
+- The **Keybox** tab now shows the RKP provisioning info of each certificate chain (certificates issued, manufacturer, build approval, patch level, and verified boot state at provisioning) and highlights keyboxes provisioned with a non-green verified boot state (for example `"orange"`), which detectors such as Duck Detector report as a warning.
+
 ## 1.8.1
 
 - **Disable StrongBox** keeps StrongBox hidden from apps after long uptime on SUSFS kernels. When the kernel evicted the VINTF and permission files from its cache, their SUSFS hidden-path marks were lost and detectors such as Duck Detector could see StrongBox in VINTF again. The files are now kept open so the marks persist.

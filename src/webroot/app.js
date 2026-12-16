@@ -214,6 +214,14 @@
       kbChainSummary: (n) => `Certificate chain (${n})`,
       kbCertIssuer: "Issuer",
       kbCertValid: "Valid",
+      kbProvTitle: "Provisioning info",
+      kbProvCertsIssued: "Certificates issued",
+      kbProvManufacturer: "Manufacturer",
+      kbProvBuildApproval: "Build approval",
+      kbProvPatchLevel: "Patch level",
+      kbProvBootState: "Verified boot state",
+      kbProvBootWarn: "Provisioned with a non-green verified boot state; detectors such as Duck Detector may flag this keybox.",
+      kbProvUnknownKey: (k) => `Key ${k}`,
       badgeCustomFull: (mfr) => `Custom: ${mfr || "Stock"} + Hooks`,
       badgeCustomStealth: (mfr) => `Custom: Force ${mfr || "Stock"}`,
       badgeCustomKeep: (rkp) => `Custom: Keep ${rkp || "keybox"}`,
@@ -451,6 +459,14 @@
       kbChainSummary: (n) => `証明書チェーン（${n} 件）`,
       kbCertIssuer: "発行者",
       kbCertValid: "有効期間",
+      kbProvTitle: "プロビジョニング情報",
+      kbProvCertsIssued: "発行証明書数",
+      kbProvManufacturer: "メーカー",
+      kbProvBuildApproval: "ビルド承認",
+      kbProvPatchLevel: "パッチレベル",
+      kbProvBootState: "ブート検証状態",
+      kbProvBootWarn: "検証済みブート状態が green ではない状態でプロビジョニングされています。Duck Detector などの検出アプリに警告される可能性があります。",
+      kbProvUnknownKey: (k) => `キー ${k}`,
       badgeCustomFull: (mfr) => `カスタム: ${mfr || "純正"} + フック`,
       badgeCustomStealth: (mfr) => `カスタム: ${mfr || "純正"} 強制`,
       badgeCustomKeep: (rkp) => `カスタム: ${rkp || "keybox"} 維持`,
@@ -1440,6 +1456,103 @@
     return strings.kbDaysAgo(Math.floor(diff / 86400));
   }
 
+  function formatProvisioningValue(val, maxLen) {
+    const raw = typeof val === "string" ? val : JSON.stringify(val);
+    if (raw.length <= maxLen) return { text: raw, full: null };
+    return { text: raw.slice(0, maxLen) + "\u2026", full: raw };
+  }
+
+  function formatPatchLevel(val) {
+    const s = String(val);
+    if (/^\d{8}$/.test(s)) {
+      return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+    }
+    return s;
+  }
+
+  function buildProvisioningBlock(prov, strings) {
+    if (!prov || typeof prov !== "object" || Array.isArray(prov)) return null;
+    const keys = Object.keys(prov).sort((a, b) => Number(a) - Number(b));
+    if (keys.length === 0) return null;
+
+    const wrap = document.createElement("div");
+    wrap.className = "kb-prov-block";
+    const title = document.createElement("div");
+    title.className = "kb-prov-title";
+    title.textContent = strings.kbProvTitle;
+    wrap.appendChild(title);
+
+    for (const k of keys) {
+      const v = prov[k];
+      const line = document.createElement("div");
+      line.className = "kb-cert-line";
+
+      if (k === "1") {
+        line.textContent = `${strings.kbProvCertsIssued}: ${v}`;
+      } else if (k === "3") {
+        line.textContent = `${strings.kbProvManufacturer}: ${v}`;
+      } else if (k === "5") {
+        const label = document.createElement("span");
+        label.textContent = `${strings.kbProvBuildApproval}: `;
+        line.appendChild(label);
+        if (v && typeof v === "object" && !Array.isArray(v)) {
+          const subKeys = Object.keys(v).sort((a, b) => Number(a) - Number(b));
+          subKeys.forEach((sk, i) => {
+            if (i > 0) line.appendChild(document.createTextNode(", "));
+            const sv = v[sk];
+            if (sk === "1") {
+              const statusStr = String(sv);
+              const badge = document.createElement("span");
+              badge.textContent = statusStr;
+              if (statusStr !== "APPROVED") {
+                badge.className = "pill kb-exp-amber";
+              }
+              line.appendChild(badge);
+            } else {
+              const fmt = formatProvisioningValue(sv, 16);
+              const part = document.createElement("span");
+              part.textContent = `${sk}: ${fmt.text}`;
+              if (fmt.full !== null) part.title = fmt.full;
+              line.appendChild(part);
+            }
+          });
+        } else {
+          const fmt = formatProvisioningValue(v, 16);
+          const span = document.createElement("span");
+          span.textContent = fmt.text;
+          if (fmt.full !== null) span.title = fmt.full;
+          line.appendChild(span);
+        }
+      } else if (k === "7") {
+        line.textContent = `${strings.kbProvPatchLevel}: ${formatPatchLevel(v)}`;
+      } else if (k === "8") {
+        const stateStr = String(v);
+        const label = document.createElement("span");
+        label.textContent = `${strings.kbProvBootState}: `;
+        const valSpan = document.createElement("span");
+        valSpan.textContent = stateStr;
+        if (stateStr !== "green") {
+          valSpan.className = "pill kb-exp-amber";
+        }
+        line.append(label, valSpan);
+        wrap.appendChild(line);
+        if (stateStr !== "green") {
+          const warn = document.createElement("div");
+          warn.className = "kb-prov-warn kb-exp-amber";
+          warn.textContent = strings.kbProvBootWarn;
+          wrap.appendChild(warn);
+        }
+        continue;
+      } else {
+        const fmt = formatProvisioningValue(v, 16);
+        line.textContent = `${strings.kbProvUnknownKey(k)}: ${fmt.text}`;
+        if (fmt.full !== null) line.title = fmt.full;
+      }
+      wrap.appendChild(line);
+    }
+    return wrap;
+  }
+
   function renderKeyboxTab() {
     const strings = t();
     const s = state.snapshot;
@@ -1673,13 +1786,17 @@
 
               const subjLine = document.createElement("div");
               subjLine.textContent = `${strings.kbLeafSubject}: ${leaf.subject || "-"}`;
+              meta.appendChild(subjLine);
+              const provCert = certs.find((c) => c && c.provisioning && typeof c.provisioning === "object" && !Array.isArray(c.provisioning));
+              const provEl = provCert ? buildProvisioningBlock(provCert.provisioning, strings) : null;
+              if (provEl) meta.appendChild(provEl);
               const serLine = document.createElement("div");
               serLine.className = "kb-key-mono";
               serLine.textContent = `${strings.kbSerial}: ${leaf.serial || "-"}`;
               const expLine = document.createElement("div");
               expLine.className = "kb-key-mono";
               expLine.textContent = `${strings.kbChainExpiry}: ${dateStr}`;
-              meta.append(subjLine, serLine, expLine);
+              meta.append(serLine, expLine);
               card.appendChild(meta);
 
               if (certs.length > 0) {

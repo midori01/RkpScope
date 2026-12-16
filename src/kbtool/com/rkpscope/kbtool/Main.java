@@ -29,6 +29,8 @@ public final class Main {
     private static final int HTTP_CONNECT_TIMEOUT_MS = 8000;
     private static final int HTTP_READ_TIMEOUT_MS = 12000;
     private static final String DEFAULT_STATUS_URL = "https://android.googleapis.com/attestation/status";
+    private static final String OID_PROVISIONING_INFO = "1.3.6.1.4.1.11129.2.1.30";
+    private static final int MAX_CBOR_DEPTH = 8;
 
     private static final Pattern XML_COMMENT_RE = Pattern.compile("<!--.*?-->", Pattern.DOTALL);
     private static final Pattern ATTR_TOKEN_RE = Pattern.compile(
@@ -164,7 +166,11 @@ public final class Main {
                 sb.append(",\"serial\":");
                 appendJsonString(sb, cert.serial);
                 sb.append(",\"not_before\":").append(cert.notBefore);
-                sb.append(",\"not_after\":").append(cert.notAfter).append('}');
+                sb.append(",\"not_after\":").append(cert.notAfter);
+                if (cert.provisioningJson != null) {
+                    sb.append(",\"provisioning\":").append(cert.provisioningJson);
+                }
+                sb.append('}');
             }
             sb.append("],\"chain_not_after\":").append(minNotAfter);
             sb.append(",\"chain_not_before\":").append(maxNotBefore).append('}');
@@ -438,7 +444,8 @@ public final class Main {
                     String serial = cert.getSerialNumber().toString(16).toLowerCase(Locale.US);
                     long notBefore = cert.getNotBefore().getTime() / 1000L;
                     long notAfter = cert.getNotAfter().getTime() / 1000L;
-                    certs.add(new ParsedCert(subject, issuer, serial, notBefore, notAfter));
+                    String provisioningJson = decodeProvisioningJson(cert);
+                    certs.add(new ParsedCert(subject, issuer, serial, notBefore, notAfter, provisioningJson));
                 }
                 if (certs.isEmpty()) {
                     throw new IOException("no certificates in " + alg + " key");
@@ -606,6 +613,227 @@ public final class Main {
         sb.append('"');
     }
 
+    private static String decodeProvisioningJson(X509Certificate cert) {
+        byte[] extn = cert.getExtensionValue(OID_PROVISIONING_INFO);
+        if (extn == null || extn.length < 2 || extn[0] != 0x04) {
+            return null;
+        }
+        int lenByte = extn[1] & 0xFF;
+        int offset;
+        int len;
+        if ((lenByte & 0x80) == 0) {
+            len = lenByte;
+            offset = 2;
+        } else {
+            int numBytes = lenByte & 0x7F;
+            if (numBytes < 1 || numBytes > 4 || 2 + numBytes > extn.length || extn[2] == 0) {
+                return null;
+            }
+            len = 0;
+            for (int i = 0; i < numBytes; i++) {
+                len = (len << 8) | (extn[2 + i] & 0xFF);
+            }
+            if (len < 128) {
+                return null;
+            }
+            offset = 2 + numBytes;
+        }
+        if (len == 0 || offset + len != extn.length) {
+            return null;
+        }
+        try {
+            CborReader reader = new CborReader(extn, offset, extn.length);
+            StringBuilder sb = new StringBuilder();
+            reader.readTopLevelMap(sb);
+            if (reader.pos != reader.end) {
+                return null;
+            }
+            return sb.toString();
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static final class CborReader {
+        private static final char[] HEX = "0123456789abcdef".toCharArray();
+        private final byte[] buf;
+        private int pos;
+        private final int end;
+
+        CborReader(byte[] buf, int pos, int end) {
+            this.buf = buf;
+            this.pos = pos;
+            this.end = end;
+        }
+
+        void readTopLevelMap(StringBuilder sb) {
+            if (pos >= end || ((buf[pos] >>> 5) & 0x07) != 5) {
+                throw new IllegalArgumentException("expected map");
+            }
+            readValue(sb, 0);
+        }
+
+        private void readValue(StringBuilder sb, int depth) {
+            int b = readByte();
+            int major = (b >>> 5) & 0x07;
+            int ai = b & 0x1F;
+            if (major == 0) {
+                long u = readUint(ai);
+                if (u < 0) {
+                    throw new IllegalArgumentException("uint overflow");
+                }
+                sb.append(u);
+            } else if (major == 1) {
+                long u = readUint(ai);
+                if (u < 0 || u == Long.MAX_VALUE) {
+                    throw new IllegalArgumentException("nint overflow");
+                }
+                sb.append(-1L - u);
+            } else if (major == 2) {
+                int len = readLength(ai);
+                sb.append('"');
+                for (int i = 0; i < len; i++) {
+                    int v = buf[pos + i] & 0xFF;
+                    sb.append(HEX[v >>> 4]).append(HEX[v & 0x0F]);
+                }
+                pos += len;
+                sb.append('"');
+            } else if (major == 3) {
+                int len = readLength(ai);
+                String s = new String(buf, pos, len, StandardCharsets.UTF_8);
+                pos += len;
+                appendJsonString(sb, s);
+            } else if (major == 4) {
+                if (depth + 1 > MAX_CBOR_DEPTH) {
+                    throw new IllegalArgumentException("depth");
+                }
+                int count = readLength(ai);
+                if (count > end - pos) {
+                    throw new IllegalArgumentException("array count");
+                }
+                sb.append('[');
+                for (int i = 0; i < count; i++) {
+                    if (i > 0) {
+                        sb.append(',');
+                    }
+                    readValue(sb, depth + 1);
+                }
+                sb.append(']');
+            } else if (major == 5) {
+                if (depth + 1 > MAX_CBOR_DEPTH) {
+                    throw new IllegalArgumentException("depth");
+                }
+                int count = readLength(ai);
+                if (count > (end - pos) / 2) {
+                    throw new IllegalArgumentException("map count");
+                }
+                sb.append('{');
+                for (int i = 0; i < count; i++) {
+                    if (i > 0) {
+                        sb.append(',');
+                    }
+                    readMapKey(sb);
+                    sb.append(':');
+                    readValue(sb, depth + 1);
+                }
+                sb.append('}');
+            } else if (major == 7) {
+                if (ai == 20) {
+                    sb.append("false");
+                } else if (ai == 21) {
+                    sb.append("true");
+                } else if (ai == 22) {
+                    sb.append("null");
+                } else {
+                    throw new IllegalArgumentException("simple");
+                }
+            } else {
+                throw new IllegalArgumentException("major");
+            }
+        }
+
+        private void readMapKey(StringBuilder sb) {
+            int b = readByte();
+            int major = (b >>> 5) & 0x07;
+            int ai = b & 0x1F;
+            if (major == 0) {
+                long u = readUint(ai);
+                if (u < 0) {
+                    throw new IllegalArgumentException("uint key overflow");
+                }
+                appendJsonString(sb, Long.toString(u));
+            } else if (major == 1) {
+                long u = readUint(ai);
+                if (u < 0 || u == Long.MAX_VALUE) {
+                    throw new IllegalArgumentException("nint key overflow");
+                }
+                appendJsonString(sb, Long.toString(-1L - u));
+            } else if (major == 3) {
+                int len = readLength(ai);
+                String s = new String(buf, pos, len, StandardCharsets.UTF_8);
+                pos += len;
+                appendJsonString(sb, s);
+            } else {
+                throw new IllegalArgumentException("map key");
+            }
+        }
+
+        private int readByte() {
+            if (pos >= end) {
+                throw new IllegalArgumentException("eof");
+            }
+            return buf[pos++] & 0xFF;
+        }
+
+        private long readUint(int ai) {
+            if (ai < 24) {
+                return ai;
+            }
+            if (ai == 24) {
+                checkBounds(1);
+                return buf[pos++] & 0xFFL;
+            }
+            if (ai == 25) {
+                checkBounds(2);
+                long v = ((buf[pos] & 0xFFL) << 8) | (buf[pos + 1] & 0xFFL);
+                pos += 2;
+                return v;
+            }
+            if (ai == 26) {
+                checkBounds(4);
+                long v = ((buf[pos] & 0xFFL) << 24)
+                        | ((buf[pos + 1] & 0xFFL) << 16)
+                        | ((buf[pos + 2] & 0xFFL) << 8)
+                        | (buf[pos + 3] & 0xFFL);
+                pos += 4;
+                return v;
+            }
+            if (ai == 27) {
+                checkBounds(8);
+                long v = 0;
+                for (int i = 0; i < 8; i++) {
+                    v = (v << 8) | (buf[pos++] & 0xFFL);
+                }
+                return v;
+            }
+            throw new IllegalArgumentException("ai");
+        }
+
+        private int readLength(int ai) {
+            long v = readUint(ai);
+            if (v < 0 || v > end - pos) {
+                throw new IllegalArgumentException("len");
+            }
+            return (int) v;
+        }
+
+        private void checkBounds(int need) {
+            if (need < 0 || need > end - pos) {
+                throw new IllegalArgumentException("eof");
+            }
+        }
+    }
+
     private static String errorText(Throwable e) {
         String msg = e.getMessage();
         return (msg != null && !msg.isEmpty()) ? msg : e.toString();
@@ -657,13 +885,16 @@ public final class Main {
         final String serial;
         final long notBefore;
         final long notAfter;
+        final String provisioningJson;
 
-        ParsedCert(String subject, String issuer, String serial, long notBefore, long notAfter) {
+        ParsedCert(String subject, String issuer, String serial, long notBefore, long notAfter,
+                String provisioningJson) {
             this.subject = subject;
             this.issuer = issuer;
             this.serial = serial;
             this.notBefore = notBefore;
             this.notAfter = notAfter;
+            this.provisioningJson = provisioningJson;
         }
     }
 

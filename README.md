@@ -85,7 +85,10 @@ Per-app choices in the WebUI:
   certificate chain (`ecdsa` / `rsa`) with leaf subject, serial, issuer, and
   validity dates. Chain expiry is the earliest expiry date across all
   certificates in the chain, shown with days left (amber within 7 days, red
-  within 3 days or when expired, plus a badge if not yet valid).
+  within 3 days or when expired, plus a badge if not yet valid). It also
+  displays each chain's RKP provisioning info (manufacturer, build approval,
+  patch level, and verified boot state at provisioning) and warns when the
+  keybox was provisioned with a non-green boot state.
 - **Check revocation**: Manual only — runs only when you tap **Check
   revocation** and never at boot or on tab open. Connects over HTTPS to
   Google's attestation revocation list
