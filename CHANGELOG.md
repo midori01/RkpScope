@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.0
+
+- New **Green RKP boot state** setting (on by default). On kernels built with the companion in-tree `rkpvb` feature, RKP Scope keeps the kernel's target list in sync with the detector presets and the apps you scope to **Full** or **Stealth**, so those apps read a green verified boot state in the RKP provisioning info even when the active keybox was provisioned with a non-green state. It has no effect on kernels without the feature, and can be turned off in Settings.
+
 ## 1.9.0
 
 - The **Keybox** tab now shows the RKP provisioning info of each certificate chain (certificates issued, manufacturer, build approval, patch level, and verified boot state at provisioning) and highlights keyboxes provisioned with a non-green verified boot state (for example `"orange"`), which detectors such as Duck Detector report as a warning.

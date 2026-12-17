@@ -11,6 +11,9 @@ STEALTH_LIST="$STATE_DIR/user_stealth.list"
 KEEP_LIST="$STATE_DIR/user_keep.list"
 DETECTORS_FILE="$STATE_DIR/detectors.list"
 MOD_DETECTORS="$MODDIR/detectors.list"
+RKPVB_TARGETS="${RKP_RKPVB_TARGETS:-/proc/rkpvb/targets}"
+RKPVB_ENABLE="${RKP_RKPVB_ENABLE:-/proc/rkpvb/enable}"
+RKPVB_STATUS="${RKP_RKPVB_STATUS:-/proc/rkpvb/status}"
 COMPANION_LOG="$STATE_DIR/companion.log"
 STATUS_LOG="$MODDIR/status.log"
 MODPROP="$MODDIR/module.prop"
@@ -340,6 +343,7 @@ load_conf_vars() {
   sync_omk=1
   spoof_vendor=0
   debug=0
+  green_vbstate=1
   if [ -r "$CONF_FILE" ]; then
     while IFS= read -r raw || [ -n "$raw" ]; do
       raw=$(printf '%s' "$raw" | tr -d '\r')
@@ -347,6 +351,7 @@ load_conf_vars() {
         sync_omk=0|sync_omk=1) sync_omk="${raw#*=}" ;;
         spoof_vendor=0|spoof_vendor=1) spoof_vendor="${raw#*=}" ;;
         debug=0|debug=1) debug="${raw#*=}" ;;
+        green_vbstate=0|green_vbstate=1) green_vbstate="${raw#*=}" ;;
       esac
     done < "$CONF_FILE"
   fi
@@ -354,8 +359,8 @@ load_conf_vars() {
 
 read_conf_summary() {
   load_conf_vars
-  printf 'sync_omk=%s\nspoof_vendor=%s\ndebug=%s\n' \
-    "$sync_omk" "$spoof_vendor" "$debug"
+  printf 'sync_omk=%s\nspoof_vendor=%s\ndebug=%s\ngreen_vbstate=%s\n' \
+    "$sync_omk" "$spoof_vendor" "$debug" "$green_vbstate"
 }
 
 read_state_field() {
@@ -1019,6 +1024,7 @@ apply_conf_change() {
   p_sync="${2:-}"
   p_vend="${3:-}"
   p_dbg="${4:-}"
+  p_green="${5:-}"
 
   ensure_state_dir || exit 1
   rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
@@ -1044,10 +1050,12 @@ apply_conf_change() {
   conf_body=""
   case "$conf_action" in
     set)
+      load_conf_vars
       conf_body="# RKP Scope user configuration
 sync_omk=${p_sync}
 spoof_vendor=${p_vend}
 debug=${p_dbg}
+green_vbstate=${green_vbstate}
 "
       write_file_atomic "$CONF_FILE" "$conf_body" 0644 || exit 1
       ;;
@@ -1056,10 +1064,12 @@ debug=${p_dbg}
       [ -n "$p_sync" ] && sync_omk="$p_sync"
       [ -n "$p_vend" ] && spoof_vendor="$p_vend"
       [ -n "$p_dbg" ] && debug="$p_dbg"
+      [ -n "$p_green" ] && green_vbstate="$p_green"
       conf_body="# RKP Scope user configuration
 sync_omk=${sync_omk}
 spoof_vendor=${spoof_vendor}
 debug=${debug}
+green_vbstate=${green_vbstate}
 "
       write_file_atomic "$CONF_FILE" "$conf_body" 0644 || exit 1
       ;;
@@ -1129,6 +1139,72 @@ debug=${debug}
 
   rm -f "$prev_tmp" "$err_tmp" "$out_tmp"
   trap - EXIT HUP INT TERM
+  rkpvb_sync 2>/dev/null || true
+}
+
+# Push the green-vb_state target set to the rkpvb kernel feature: the preset
+# detectors (incl. Duck) plus the user's full/stealth scoped apps, resolved to
+# "uid package" lines in that priority order, capped at the kernel limit of 32
+# entries / 4096 bytes. No-op when the feature node is absent, so it is safe on
+# any kernel. The kernel accepts the whole list in one write at offset 0.
+rkpvb_sync() {
+  [ -w "$RKPVB_TARGETS" ] || return 0
+  load_conf_vars
+  if [ "$green_vbstate" = "0" ]; then
+    printf '0\n' > "$RKPVB_ENABLE" 2>/dev/null
+    printf '\n' > "$RKPVB_TARGETS" 2>/dev/null
+    return 0
+  fi
+  if command -v pm >/dev/null 2>&1; then
+    rkpvb_pm_bin=pm
+  elif [ -x /system/bin/pm ]; then
+    rkpvb_pm_bin=/system/bin/pm
+  else
+    return 0
+  fi
+  ensure_state_dir || return 1
+  rkpvb_det="$MOD_DETECTORS"
+  [ -r "$rkpvb_det" ] || rkpvb_det="$DETECTORS_FILE"
+  rkpvb_tgt_tmp="$STATE_DIR/.rkpvb.tgt.$$"
+  rkpvb_pm_tmp="$STATE_DIR/.rkpvb.pm.$$"
+  rkpvb_out_tmp="$STATE_DIR/.rkpvb.out.$$"
+  { clean_list_file "$rkpvb_det"; clean_list_file "$FULL_LIST"; clean_list_file "$STEALTH_LIST"; } \
+    | run_awk 'NF && !seen[$0]++' > "$rkpvb_tgt_tmp" 2>/dev/null &&
+    "$rkpvb_pm_bin" list packages -U > "$rkpvb_pm_tmp" 2>/dev/null &&
+    run_awk '/^package:/ { f = 1 } END { exit !f }' "$rkpvb_pm_tmp" &&
+    run_awk -v tf="$rkpvb_tgt_tmp" '
+      BEGIN { while ((getline l < tf) > 0) { gsub(/\r/, "", l); if (l != "" && !(l in pos)) { pos[l] = ++n; name[n] = l } } }
+      /^package:/ {
+        ln = substr($0, 9); gsub(/\r/, "", ln)
+        ux = index(ln, " uid:"); if (ux == 0) next
+        p = substr(ln, 1, ux - 1); u = substr(ln, ux + 5)
+        gsub(/[ \t]+$/, "", p); gsub(/[^0-9].*$/, "", u)
+        if ((p in pos) && u != "" && !(p in uid)) uid[p] = u
+      }
+      END {
+        for (i = 1; i <= n && c < 32; i++) {
+          if (!(name[i] in uid)) continue
+          ln = uid[name[i]] " " name[i]
+          if (b + length(ln) + 1 > 4096) break
+          print ln; b += length(ln) + 1; c++
+        }
+      }
+    ' "$rkpvb_pm_tmp" > "$rkpvb_out_tmp" 2>/dev/null
+  rkpvb_rc=$?
+  rm -f "$rkpvb_tgt_tmp" "$rkpvb_pm_tmp"
+  if [ "$rkpvb_rc" -ne 0 ]; then
+    rm -f "$rkpvb_out_tmp"
+    return 1
+  fi
+  [ -s "$rkpvb_out_tmp" ] || printf '\n' > "$rkpvb_out_tmp"
+  dd if="$rkpvb_out_tmp" of="$RKPVB_TARGETS" bs=4096 count=1 2>/dev/null
+  rkpvb_rc=$?
+  rkpvb_cnt=$(run_awk 'NF { n++ } END { print n + 0 }' "$rkpvb_out_tmp")
+  rm -f "$rkpvb_out_tmp"
+  [ "$rkpvb_rc" -eq 0 ] || return 1
+  [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
+  printf '[rkpvb] synced %s target(s)\n' "$rkpvb_cnt" >> "$STATUS_LOG" 2>/dev/null || true
+  return 0
 }
 
 cmd="${1:-}"
@@ -1141,6 +1217,7 @@ case "$cmd" in
     [ -r "$STATE_FILE" ] && cat "$STATE_FILE"
     printf '===CONF===\n'
     read_conf_summary
+    if [ -w "$RKPVB_TARGETS" ]; then printf 'rkpvb_supported=1\n'; else printf 'rkpvb_supported=0\n'; fi
     printf '===STATUS_LOG===\n'
     [ -r "$STATUS_LOG" ] && cat "$STATUS_LOG"
     printf '===PROPS===\n'
@@ -1403,15 +1480,17 @@ case "$cmd" in
     patch_sync_omk=""
     patch_spoof_vendor=""
     patch_debug=""
+    patch_green_vbstate=""
     for kv in "$@"; do
       case "$kv" in
         sync_omk=0|sync_omk=1) patch_sync_omk="${kv#*=}" ;;
         spoof_vendor=0|spoof_vendor=1) patch_spoof_vendor="${kv#*=}" ;;
         debug=0|debug=1) patch_debug="${kv#*=}" ;;
+        green_vbstate=0|green_vbstate=1) patch_green_vbstate="${kv#*=}" ;;
         *) echo "invalid config arg: $kv" >&2; exit 2 ;;
       esac
     done
-    apply_conf_change patch "$patch_sync_omk" "$patch_spoof_vendor" "$patch_debug" || exit $?
+    apply_conf_change patch "$patch_sync_omk" "$patch_spoof_vendor" "$patch_debug" "$patch_green_vbstate" || exit $?
     ;;
 
   reset-conf)
@@ -1423,6 +1502,7 @@ case "$cmd" in
     ;;
 
   hot-apply)
+    rkpvb_sync 2>/dev/null || true
     if [ -n "$BUSYBOX_BIN" ]; then
       exec "$BUSYBOX_BIN" sh "$MODDIR/post-fs-data.sh" --hot-apply
     else
@@ -1431,6 +1511,7 @@ case "$cmd" in
     ;;
 
   scan-apps)
+    rkpvb_sync 2>/dev/null || true
     if [ -n "$BUSYBOX_BIN" ]; then
       exec "$BUSYBOX_BIN" sh "$MODDIR/post-fs-data.sh" --scan-apps
     else
@@ -1803,8 +1884,28 @@ case "$cmd" in
     rm -f "$COMPANION_LOG"
     ;;
 
+  rkpvb-sync)
+    rkpvb_sync || true
+    ;;
+
+  rkpvb-status)
+    if [ -r "$RKPVB_STATUS" ]; then
+      cat "$RKPVB_STATUS"
+    else
+      echo "unavailable"
+    fi
+    ;;
+
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log|rkpvb-sync|rkpvb-status}" >&2
     exit 2
     ;;
 esac
+
+rc=$?
+# Re-sync the rkpvb kernel target list after the scoped-app lists change
+# (no-op if the feature is absent); keep the command's own exit status.
+case "$cmd" in
+  set-app|set-apps|reset-lists) [ "$rc" -ne 0 ] || rkpvb_sync 2>/dev/null || true ;;
+esac
+exit "$rc"

@@ -1406,7 +1406,7 @@ ctrl set-conf 0 1 1
 grep -qxF "sync_omk=0" "$TMP/state/user.conf" || { echo "FAIL: set-conf sync_omk" >&2; exit 1; }
 grep -qxF "spoof_vendor=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf spoof_vendor" >&2; exit 1; }
 grep -qxF "debug=1" "$TMP/state/user.conf" || { echo "FAIL: set-conf debug" >&2; exit 1; }
-[ "$(grep -c '=' "$TMP/state/user.conf")" -eq 3 ] || { echo "FAIL: user.conf should have exactly 3 keys" >&2; exit 1; }
+[ "$(grep -c '=' "$TMP/state/user.conf")" -eq 4 ] || { echo "FAIL: user.conf should have exactly 4 keys" >&2; exit 1; }
 if ctrl set-conf 2 0 1 2>/dev/null; then
   echo "FAIL: invalid conf bool accepted" >&2
   exit 1

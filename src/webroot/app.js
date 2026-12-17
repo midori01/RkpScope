@@ -278,8 +278,10 @@
       confLabels: {
         sync_omk: ["Sync OMK config.toml", "Align [device].manufacturer with the active RKP keybox. Turning this off can make OMK's manufacturer differ from the keybox and break ID attestation."],
         spoof_vendor: ["Override vendor manufacturer", "Changes ro.product.vendor.manufacturer globally (keep off unless specifically needed)."],
+        green_vbstate: ["Green RKP boot state", "Rewrites the RKP verified-boot state to green for detector and spoofed apps. Requires kernel support (rkpvb); no effect on stock kernels."],
         debug: ["Companion debug log", "Logs process names and policy decisions to /data/adb/rkp_scope/companion.log."],
       },
+      rkpvbUnsupported: "This kernel was not built with rkpvb support, so it cannot be enabled.",
       kvLabels: {
         stock_mfr: "Captured Stock Mfr",
         stock_attest: "Stock Attest Mfr",
@@ -523,8 +525,10 @@
       confLabels: {
         sync_omk: ["OMK config.toml を自動同期", "[device].manufacturer を RKP keybox に一致させます。オフにすると OMK のメーカー名が keybox と食い違い、ID 証明に失敗する原因になります。"],
         spoof_vendor: ["vendor メーカーを上書き", "システム全体で ro.product.vendor.manufacturer を変更します（通常はオフ推奨）。"],
+        green_vbstate: ["RKP ブート状態を green 化", "検知系アプリと偽装対象アプリ向けに RKP の verified-boot state を green に書き換えます。カーネル側の対応（rkpvb）が必要で、非対応カーネルでは無効です。"],
         debug: ["デバッグログ記録", "プロセス名と判定結果を /data/adb/rkp_scope/companion.log に記録します。"],
       },
+      rkpvbUnsupported: "このカーネルは rkpvb に対応していないため、有効にできません。",
       kvLabels: {
         stock_mfr: "純正メーカー",
         stock_attest: "純正 Attest 値",
@@ -541,6 +545,7 @@
   const DEFAULT_CONF = {
     sync_omk: "1",
     spoof_vendor: "0",
+    green_vbstate: "1",
     debug: "0",
   };
 
@@ -1965,9 +1970,11 @@
     const keys = [
       "sync_omk",
       "spoof_vendor",
+      "green_vbstate",
     ];
     for (const key of keys) {
       const [title, desc] = strings.confLabels[key];
+      const unsupported = key === "green_vbstate" && s.conf.rkpvb_supported !== "1";
       const row = document.createElement("label");
       row.className = "switch-row";
       const textWrap = document.createElement("div");
@@ -1975,7 +1982,7 @@
       const strong = document.createElement("strong");
       strong.textContent = title;
       const span = document.createElement("span");
-      span.textContent = desc;
+      span.textContent = unsupported ? `${desc} ${strings.rkpvbUnsupported}` : desc;
       textWrap.append(strong, span);
 
       const input = document.createElement("input");
@@ -1983,7 +1990,7 @@
       input.dataset.confKey = key;
       input.defaultChecked = s.conf[key] === "1";
       input.checked = edits.get(key) ?? input.defaultChecked;
-      input.disabled = state.mutating;
+      input.disabled = state.mutating || unsupported;
       input.onchange = () => {
         if (state.mutating) {
           input.checked = !input.checked;
@@ -2699,6 +2706,7 @@
             "patch-conf",
             `sync_omk=${vals.sync_omk || "1"}`,
             `spoof_vendor=${vals.spoof_vendor || "0"}`,
+            `green_vbstate=${vals.green_vbstate || "1"}`,
           ]));
         }
         Object.assign(state.snapshot.conf, vals);
