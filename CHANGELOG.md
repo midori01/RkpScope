@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.1
+
+- Fixed **Green RKP boot state** never taking effect: the kernel target list came up empty because enumerating every installed package in one `pm` call failed with a "Failed transaction" error in the module's boot context. App uids are now resolved directly from the owner of each app's private data directory, so scoped apps are programmed reliably at boot.
+
 ## 1.10.0
 
 - New **Green RKP boot state** setting (on by default). On kernels built with the companion in-tree `rkpvb` feature, RKP Scope keeps the kernel's target list in sync with the detector presets and the apps you scope to **Full** or **Stealth**, so those apps read a green verified boot state in the RKP provisioning info even when the active keybox was provisioned with a non-green state. It has no effect on kernels without the feature, and can be turned off in Settings.

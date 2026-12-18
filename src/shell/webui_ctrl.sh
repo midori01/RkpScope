@@ -1155,51 +1155,50 @@ rkpvb_sync() {
     printf '\n' > "$RKPVB_TARGETS" 2>/dev/null
     return 0
   fi
-  if command -v pm >/dev/null 2>&1; then
-    rkpvb_pm_bin=pm
-  elif [ -x /system/bin/pm ]; then
-    rkpvb_pm_bin=/system/bin/pm
-  else
-    return 0
-  fi
   ensure_state_dir || return 1
   rkpvb_det="$MOD_DETECTORS"
   [ -r "$rkpvb_det" ] || rkpvb_det="$DETECTORS_FILE"
+  rkpvb_data_root="${RKP_RKPVB_DATA_ROOT:-/data/data}"
   rkpvb_tgt_tmp="$STATE_DIR/.rkpvb.tgt.$$"
-  rkpvb_pm_tmp="$STATE_DIR/.rkpvb.pm.$$"
   rkpvb_out_tmp="$STATE_DIR/.rkpvb.out.$$"
+  # Union of preset detectors + full/stealth scoped apps, de-duplicated,
+  # detectors first so they win the 32-entry priority order.
   { clean_list_file "$rkpvb_det"; clean_list_file "$FULL_LIST"; clean_list_file "$STEALTH_LIST"; } \
-    | run_awk 'NF && !seen[$0]++' > "$rkpvb_tgt_tmp" 2>/dev/null &&
-    "$rkpvb_pm_bin" list packages -U > "$rkpvb_pm_tmp" 2>/dev/null &&
-    run_awk '/^package:/ { f = 1 } END { exit !f }' "$rkpvb_pm_tmp" &&
-    run_awk -v tf="$rkpvb_tgt_tmp" '
-      BEGIN { while ((getline l < tf) > 0) { gsub(/\r/, "", l); if (l != "" && !(l in pos)) { pos[l] = ++n; name[n] = l } } }
-      /^package:/ {
-        ln = substr($0, 9); gsub(/\r/, "", ln)
-        ux = index(ln, " uid:"); if (ux == 0) next
-        p = substr(ln, 1, ux - 1); u = substr(ln, ux + 5)
-        gsub(/[ \t]+$/, "", p); gsub(/[^0-9].*$/, "", u)
-        if ((p in pos) && u != "" && !(p in uid)) uid[p] = u
-      }
-      END {
-        for (i = 1; i <= n && c < 32; i++) {
-          if (!(name[i] in uid)) continue
-          ln = uid[name[i]] " " name[i]
-          if (b + length(ln) + 1 > 4096) break
-          print ln; b += length(ln) + 1; c++
-        }
-      }
-    ' "$rkpvb_pm_tmp" > "$rkpvb_out_tmp" 2>/dev/null
-  rkpvb_rc=$?
-  rm -f "$rkpvb_tgt_tmp" "$rkpvb_pm_tmp"
-  if [ "$rkpvb_rc" -ne 0 ]; then
-    rm -f "$rkpvb_out_tmp"
-    return 1
+    | run_awk 'NF && !seen[$0]++' > "$rkpvb_tgt_tmp" 2>/dev/null
+  if [ ! -s "$rkpvb_tgt_tmp" ]; then
+    rm -f "$rkpvb_tgt_tmp"
+    printf '\n' > "$RKPVB_TARGETS" 2>/dev/null
+    [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
+    return 0
   fi
-  [ -s "$rkpvb_out_tmp" ] || printf '\n' > "$rkpvb_out_tmp"
+  # Resolve each package to its uid from the owner of its private data dir.
+  # This avoids `pm list packages -U`, whose single large binder reply fails
+  # with "Failed transaction" in the module's non-interactive script context.
+  : > "$rkpvb_out_tmp"
+  rkpvb_cnt=0
+  rkpvb_bytes=0
+  while IFS= read -r rkpvb_pkg || [ -n "$rkpvb_pkg" ]; do
+    [ -n "$rkpvb_pkg" ] || continue
+    rkpvb_uid=$(stat -c %u "$rkpvb_data_root/$rkpvb_pkg" 2>/dev/null | tr -d '\r')
+    case "$rkpvb_uid" in ''|*[!0-9]*) continue ;; esac
+    rkpvb_line="$rkpvb_uid $rkpvb_pkg"
+    rkpvb_nb=$(( ${#rkpvb_line} + 1 ))
+    [ $(( rkpvb_bytes + rkpvb_nb )) -le 4096 ] || break
+    printf '%s\n' "$rkpvb_line" >> "$rkpvb_out_tmp"
+    rkpvb_cnt=$(( rkpvb_cnt + 1 ))
+    rkpvb_bytes=$(( rkpvb_bytes + rkpvb_nb ))
+    [ "$rkpvb_cnt" -ge 32 ] && break
+  done < "$rkpvb_tgt_tmp"
+  rm -f "$rkpvb_tgt_tmp"
+  if [ "$rkpvb_cnt" -eq 0 ]; then
+    # Scoped apps are listed but none resolved to a uid (e.g. data dirs not
+    # ready yet during early boot); keep whatever is already programmed.
+    rm -f "$rkpvb_out_tmp"
+    [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
+    return 0
+  fi
   dd if="$rkpvb_out_tmp" of="$RKPVB_TARGETS" bs=4096 count=1 2>/dev/null
   rkpvb_rc=$?
-  rkpvb_cnt=$(run_awk 'NF { n++ } END { print n + 0 }' "$rkpvb_out_tmp")
   rm -f "$rkpvb_out_tmp"
   [ "$rkpvb_rc" -eq 0 ] || return 1
   [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null

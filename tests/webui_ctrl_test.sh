@@ -1593,17 +1593,33 @@ EOF
 done
 
 # --- rkpvb-sync: push detectors + full/stealth scoped apps to /proc/rkpvb/targets ---
-cat > "$TMP/bin/pm" <<PMEOF
+# uids come from the owner of each app's private data dir. Mock `stat -c %u`
+# with a pkg->uid map; pass every other stat invocation through to the real one.
+cat > "$TMP/bin/stat" <<STATEOF
 #!$SH_BIN
-cat <<'PKGS'
-package:com.eltavine.duckdetector uid:10101
-package:com.byxiaorun.detector uid:10102
-package:com.example.userfull uid:10201
-package:com.example.userstealth uid:10202
-package:com.example.notarget uid:10300
-PKGS
-PMEOF
-chmod +x "$TMP/bin/pm"
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  _pkg=\${3##*/}
+  if [ -f "$TMP/rkpvb_uidmap" ]; then
+    while IFS=' ' read -r _p _u; do
+      [ "\$_p" = "\$_pkg" ] && { echo "\$_u"; exit 0; }
+    done < "$TMP/rkpvb_uidmap"
+  fi
+  exit 1
+fi
+for _s in /usr/bin/stat /bin/stat /system/bin/stat; do
+  [ -x "\$_s" ] && exec "\$_s" "\$@"
+done
+exit 1
+STATEOF
+chmod +x "$TMP/bin/stat"
+
+cat > "$TMP/rkpvb_uidmap" <<'MAP'
+com.eltavine.duckdetector 10101
+com.byxiaorun.detector 10102
+com.example.userfull 10201
+com.example.userstealth 10202
+com.example.notarget 10300
+MAP
 
 printf 'com.example.userfull\n' > "$TMP/state/user_full.list"
 printf 'com.example.userstealth\n' > "$TMP/state/user_stealth.list"
@@ -1652,42 +1668,34 @@ if grep -qF "10101" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb toggle-off left
 rm -f "$TMP/state/user.conf"
 echo "PASS: rkpvb-toggle-off"
 
-# pm failure must keep the previous kernel list untouched
-cat > "$TMP/bin/pm" <<PMEOF
-#!$SH_BIN
-exit 1
-PMEOF
-chmod +x "$TMP/bin/pm"
+# scoped apps listed but none resolve to a uid must keep the previous list untouched
+: > "$TMP/rkpvb_uidmap"
+printf 'com.example.userfull\n' > "$TMP/state/user_full.list"
+: > "$TMP/state/user_stealth.list"
 printf '10101 com.eltavine.duckdetector\n' > "$TMP/rkpvb_targets"
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
-grep -qxF "10101 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb pm failure clobbered targets" >&2; exit 1; }
+grep -qxF "10101 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb unresolved sync clobbered targets" >&2; exit 1; }
 
 # over the kernel limit: capped at 32 entries, preset detectors kept first
+printf 'com.eltavine.duckdetector 10101\n' > "$TMP/rkpvb_uidmap"
 : > "$TMP/state/user_full.list"
-: > "$TMP/pm_list"
-printf 'package:com.eltavine.duckdetector uid:10101\n' >> "$TMP/pm_list"
 i=1
 while [ "$i" -le 40 ]; do
   printf 'com.example.cap%02d\n' "$i" >> "$TMP/state/user_full.list"
-  printf 'package:com.example.cap%02d uid:%d\n' "$i" "$((11000 + i))" >> "$TMP/pm_list"
+  printf 'com.example.cap%02d %d\n' "$i" "$((11000 + i))" >> "$TMP/rkpvb_uidmap"
   i=$((i + 1))
 done
 : > "$TMP/state/user_stealth.list"
-cat > "$TMP/bin/pm" <<PMEOF
-#!$SH_BIN
-cat "$TMP/pm_list"
-PMEOF
-chmod +x "$TMP/bin/pm"
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 [ "$(wc -l < "$TMP/rkpvb_targets")" -eq 32 ] || { echo "FAIL: rkpvb cap expected 32 lines" >&2; exit 1; }
 [ "$(head -n 1 "$TMP/rkpvb_targets")" = "10101 com.eltavine.duckdetector" ] || { echo "FAIL: rkpvb detectors not prioritized" >&2; exit 1; }
-rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/pm_list"
+rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/rkpvb_uidmap"
 echo "PASS: rkpvb-limits"
 
 echo "PASS: webui_ctrl_test"
