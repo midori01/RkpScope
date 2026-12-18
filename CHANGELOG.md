@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.10.2
+
+- Fixed **Green RKP boot state** still coming up empty after a cold reboot: on FBE devices, `boot-completed` runs before first unlock while `/data/data` (CE storage) is still encrypted, so resolving app uids from `/data/data` returned nothing. RKP Scope now resolves app uids from `/data/system/packages.list` first, with `/data/user_de/0` and `/data/data` as fallbacks, so scoped apps are programmed before unlock.
+
 ## 1.10.1
 
 - Fixed **Green RKP boot state** never taking effect: the kernel target list came up empty because enumerating every installed package in one `pm` call failed with a "Failed transaction" error in the module's boot context. App uids are now resolved directly from the owner of each app's private data directory, so scoped apps are programmed reliably at boot.

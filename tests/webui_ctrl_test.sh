@@ -1628,6 +1628,7 @@ printf 'com.example.userstealth\n' > "$TMP/state/user_stealth.list"
 
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 
@@ -1638,9 +1639,75 @@ grep -qxF "10202 com.example.userstealth" "$TMP/rkpvb_targets" || { echo "FAIL: 
 if grep -qF "com.example.notarget" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb included a non-target app" >&2; exit 1; fi
 grep -qxF "1" "$TMP/rkpvb_enable" || { echo "FAIL: rkpvb enable not set" >&2; exit 1; }
 
+# packages.list resolution (DE storage, available before FBE unlock even when stat fails)
+cat > "$TMP/rkpvb_pkgs.list" <<'PKGS'
+com.example.notarget 10300 0 /data/user/0/com.example.notarget default:targetSdkVersion=35 none 0 1 1 @system
+com.eltavine.duckdetector 10439 0 /data/user/0/com.eltavine.duckdetector default:targetSdkVersion=37 3003 0 1197 1 com.google.android.packageinstaller
+com.example.userfull 10501 0 /data/user/0/com.example.userfull default:targetSdkVersion=35 3003 0 1 1 com.android.vending
+PKGS
+mv "$TMP/rkpvb_uidmap" "$TMP/rkpvb_uidmap.bak"
+: > "$TMP/rkpvb_uidmap"
+: > "$TMP/rkpvb_targets"
+: > "$TMP/rkpvb_enable"
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs.list" \
+  RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
+grep -qxF "10439 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb packages.list missing Duck" >&2; exit 1; }
+grep -qxF "10501 com.example.userfull" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb packages.list missing full-scoped app" >&2; exit 1; }
+if grep -qF "com.example.notarget" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb packages.list included non-target" >&2; exit 1; fi
+grep -qxF "1" "$TMP/rkpvb_enable" || { echo "FAIL: rkpvb packages.list enable not set" >&2; exit 1; }
+rm -f "$TMP/rkpvb_pkgs.list"
+mv "$TMP/rkpvb_uidmap.bak" "$TMP/rkpvb_uidmap"
+
+# DE data dir fallback (/data/user_de/0) when packages.list is absent and CE (/data/data) is locked
+cat > "$TMP/bin/stat" <<DESTATEOF
+#!$SH_BIN
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  case "\$3" in
+    */de_only/com.eltavine.duckdetector) echo "10666"; exit 0 ;;
+    *) exit 1 ;;
+  esac
+fi
+for _s in /usr/bin/stat /bin/stat /system/bin/stat; do
+  [ -x "\$_s" ] && exec "\$_s" "\$@"
+done
+exit 1
+DESTATEOF
+chmod +x "$TMP/bin/stat"
+: > "$TMP/rkpvb_targets"
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
+  RKP_RKPVB_DE_ROOT="$TMP/de_only" RKP_RKPVB_DATA_ROOT="$TMP/ce_locked" \
+  RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
+grep -qxF "10666 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb DE root fallback failed" >&2; exit 1; }
+
+# restore stat mock for remaining tests
+cat > "$TMP/bin/stat" <<STATEOF
+#!$SH_BIN
+if [ "\$1" = "-c" ] && [ "\$2" = "%u" ]; then
+  _pkg=\${3##*/}
+  if [ -f "$TMP/rkpvb_uidmap" ]; then
+    while IFS=' ' read -r _p _u; do
+      [ "\$_p" = "\$_pkg" ] && { echo "\$_u"; exit 0; }
+    done < "$TMP/rkpvb_uidmap"
+  fi
+  exit 1
+fi
+for _s in /usr/bin/stat /bin/stat /system/bin/stat; do
+  [ -x "\$_s" ] && exec "\$_s" "\$@"
+done
+exit 1
+STATEOF
+chmod +x "$TMP/bin/stat"
+
 # feature absent (node missing) -> no-op success, must not create the node
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_absent" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable_absent" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync || { echo "FAIL: rkpvb-sync not a no-op when node absent" >&2; exit 1; }
 if [ -e "$TMP/rkpvb_absent" ]; then echo "FAIL: rkpvb-sync created an absent node" >&2; exit 1; fi
@@ -1661,6 +1728,7 @@ printf 'stale 10101\n' > "$TMP/rkpvb_targets"
 printf '1\n' > "$TMP/rkpvb_enable"
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 grep -qxF "0" "$TMP/rkpvb_enable" || { echo "FAIL: rkpvb toggle-off did not disable" >&2; exit 1; }
@@ -1675,6 +1743,7 @@ printf 'com.example.userfull\n' > "$TMP/state/user_full.list"
 printf '10101 com.eltavine.duckdetector\n' > "$TMP/rkpvb_targets"
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 grep -qxF "10101 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb unresolved sync clobbered targets" >&2; exit 1; }
@@ -1691,6 +1760,7 @@ done
 : > "$TMP/state/user_stealth.list"
 PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 [ "$(wc -l < "$TMP/rkpvb_targets")" -eq 32 ] || { echo "FAIL: rkpvb cap expected 32 lines" >&2; exit 1; }

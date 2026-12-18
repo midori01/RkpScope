@@ -1158,6 +1158,8 @@ rkpvb_sync() {
   ensure_state_dir || return 1
   rkpvb_det="$MOD_DETECTORS"
   [ -r "$rkpvb_det" ] || rkpvb_det="$DETECTORS_FILE"
+  rkpvb_pkgs_list="${RKP_RKPVB_PACKAGES_LIST:-/data/system/packages.list}"
+  rkpvb_de_root="${RKP_RKPVB_DE_ROOT:-/data/user_de/0}"
   rkpvb_data_root="${RKP_RKPVB_DATA_ROOT:-/data/data}"
   rkpvb_tgt_tmp="$STATE_DIR/.rkpvb.tgt.$$"
   rkpvb_out_tmp="$STATE_DIR/.rkpvb.out.$$"
@@ -1171,24 +1173,56 @@ rkpvb_sync() {
     [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
     return 0
   fi
-  # Resolve each package to its uid from the owner of its private data dir.
-  # This avoids `pm list packages -U`, whose single large binder reply fails
-  # with "Failed transaction" in the module's non-interactive script context.
+  # Resolve each package to its uid without binder IPC (`pm list packages -U`
+  # fails with "Failed transaction" in the boot context) and without relying on
+  # CE storage (/data/data is still encrypted before first unlock when
+  # boot-completed runs). Prefer /data/system/packages.list (DE storage), then
+  # /data/user_de/0 (DE data dir), then /data/data (CE data dir).
   : > "$rkpvb_out_tmp"
   rkpvb_cnt=0
   rkpvb_bytes=0
-  while IFS= read -r rkpvb_pkg || [ -n "$rkpvb_pkg" ]; do
-    [ -n "$rkpvb_pkg" ] || continue
-    rkpvb_uid=$(stat -c %u "$rkpvb_data_root/$rkpvb_pkg" 2>/dev/null | tr -d '\r')
-    case "$rkpvb_uid" in ''|*[!0-9]*) continue ;; esac
-    rkpvb_line="$rkpvb_uid $rkpvb_pkg"
-    rkpvb_nb=$(( ${#rkpvb_line} + 1 ))
-    [ $(( rkpvb_bytes + rkpvb_nb )) -le 4096 ] || break
-    printf '%s\n' "$rkpvb_line" >> "$rkpvb_out_tmp"
-    rkpvb_cnt=$(( rkpvb_cnt + 1 ))
-    rkpvb_bytes=$(( rkpvb_bytes + rkpvb_nb ))
-    [ "$rkpvb_cnt" -ge 32 ] && break
-  done < "$rkpvb_tgt_tmp"
+  if [ -r "$rkpvb_pkgs_list" ] && [ -s "$rkpvb_pkgs_list" ]; then
+    run_awk '
+      NR == FNR {
+        gsub(/\r/, "")
+        if ($1 != "" && $2 ~ /^[0-9]+$/ && !($1 in uid)) uid[$1] = $2
+        next
+      }
+      {
+        gsub(/\r/, "")
+        if ($0 != "" && ($0 in uid) && !seen[$0]++) {
+          ln = uid[$0] " " $0
+          if (b + length(ln) + 1 > 4096) exit
+          print ln
+          b += length(ln) + 1
+          c++
+          if (c >= 32) exit
+        }
+      }
+    ' "$rkpvb_pkgs_list" "$rkpvb_tgt_tmp" > "$rkpvb_out_tmp" 2>/dev/null
+    rkpvb_cnt=$(run_awk 'NF { n++ } END { print n + 0 }' "$rkpvb_out_tmp" 2>/dev/null)
+    rkpvb_cnt="${rkpvb_cnt:-0}"
+  fi
+  if [ "$rkpvb_cnt" -eq 0 ]; then
+    : > "$rkpvb_out_tmp"
+    while IFS= read -r rkpvb_pkg || [ -n "$rkpvb_pkg" ]; do
+      [ -n "$rkpvb_pkg" ] || continue
+      rkpvb_uid=$(stat -c %u "$rkpvb_de_root/$rkpvb_pkg" 2>/dev/null | tr -d '\r')
+      case "$rkpvb_uid" in
+        ''|*[!0-9]*)
+          rkpvb_uid=$(stat -c %u "$rkpvb_data_root/$rkpvb_pkg" 2>/dev/null | tr -d '\r')
+          ;;
+      esac
+      case "$rkpvb_uid" in ''|*[!0-9]*) continue ;; esac
+      rkpvb_line="$rkpvb_uid $rkpvb_pkg"
+      rkpvb_nb=$(( ${#rkpvb_line} + 1 ))
+      [ $(( rkpvb_bytes + rkpvb_nb )) -le 4096 ] || break
+      printf '%s\n' "$rkpvb_line" >> "$rkpvb_out_tmp"
+      rkpvb_cnt=$(( rkpvb_cnt + 1 ))
+      rkpvb_bytes=$(( rkpvb_bytes + rkpvb_nb ))
+      [ "$rkpvb_cnt" -ge 32 ] && break
+    done < "$rkpvb_tgt_tmp"
+  fi
   rm -f "$rkpvb_tgt_tmp"
   if [ "$rkpvb_cnt" -eq 0 ]; then
     # Scoped apps are listed but none resolved to a uid (e.g. data dirs not
