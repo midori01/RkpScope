@@ -15,6 +15,52 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build-lkm:
+    name: rkpvb LKM - ${{ matrix.kmi }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        kmi:
+          - android12-5.10
+          - android13-5.10
+          - android13-5.15
+          - android14-5.15
+          - android14-6.1
+          - android15-6.6
+          - android16-6.12
+          - android17-6.18-kg5
+          - android17-6.18-kg6
+    container:
+      image: ghcr.io/ylarod/ddk-min:${{ matrix.kmi }}
+      options: --privileged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch rkpvb source from gki_ksu_workflow and build rkpvb.ko
+        run: |
+          set -euo pipefail
+          test -f "${KDIR:?}/Makefile"
+          src="$PWD/build_lkm_src"
+          mkdir -p "$src" out
+          curl -fsSL "https://raw.githubusercontent.com/midori01/gki_ksu_workflow/main/.github/patches/rkpvb.patch" \
+            -o "$src/rkpvb.patch"
+          bash scripts/prepare_rkpvb_lkm.sh "$src/rkpvb.patch" "$src/mod"
+          make -j"$(nproc)" -C "$KDIR" ARCH=arm64 LLVM=1 LLVM_IAS=1 M="$src/mod" modules
+          install -Dm644 "$src/mod/rkpvb.ko" "out/rkpvb-${{ matrix.kmi }}.ko"
+          llvm-strip --strip-unneeded -R .BTF "out/rkpvb-${{ matrix.kmi }}.ko"
+          ls -lh "out/rkpvb-${{ matrix.kmi }}.ko"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rkpvb-lkm-${{ matrix.kmi }}
+          path: out/rkpvb-${{ matrix.kmi }}.ko
+          if-no-files-found: error
+          retention-days: 1
+
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -113,10 +159,51 @@ jobs:
       - name: Build, test, and package module
         run: bash build.sh
 
+      - name: Upload base module artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: RKP-Scope-base-${{ steps.meta.outputs.version }}
+          path: |
+            dist/RKP-Scope-*.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    needs: [build, build-lkm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Download base module artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: RKP-Scope-base-${{ needs.build.outputs.version }}
+          path: dist
+
+      - name: Download rkpvb LKM artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: rkpvb-lkm-*
+          path: lkm
+          merge-multiple: true
+
+      - name: Inject rkpvb LKMs into module archive
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          zip_path="$PWD/dist/RKP-Scope-${VERSION}.zip"
+          test -f "$zip_path"
+          chmod 0644 lkm/rkpvb-*.ko
+          ls -lh lkm/rkpvb-*.ko
+          zip -u -q "$zip_path" lkm/rkpvb-*.ko
+          (cd dist && sha256sum "RKP-Scope-${VERSION}.zip" > "RKP-Scope-${VERSION}.zip.sha256")
+          unzip -l "$zip_path" | grep -E "lkm/rkpvb-"
+          cat "dist/RKP-Scope-${VERSION}.zip.sha256"
+
       - name: Upload module artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: RKP-Scope-${{ steps.meta.outputs.version }}
+          name: RKP-Scope-${{ needs.build.outputs.version }}
           path: |
             dist/RKP-Scope-*.zip
             dist/RKP-Scope-*.zip.sha256
@@ -125,7 +212,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

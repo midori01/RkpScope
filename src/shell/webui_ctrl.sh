@@ -14,6 +14,18 @@ MOD_DETECTORS="$MODDIR/detectors.list"
 RKPVB_TARGETS="${RKP_RKPVB_TARGETS:-/proc/rkpvb/targets}"
 RKPVB_ENABLE="${RKP_RKPVB_ENABLE:-/proc/rkpvb/enable}"
 RKPVB_STATUS="${RKP_RKPVB_STATUS:-/proc/rkpvb/status}"
+RKPVB_PROC_DIR="${RKP_RKPVB_PROC_DIR:-/proc/rkpvb}"
+RKPVB_CONFIG_GZ="${RKP_RKPVB_CONFIG_GZ:-/proc/config.gz}"
+RKPVB_MODULES="${RKP_RKPVB_MODULES:-/proc/modules}"
+RKPVB_SYS_MODULE="${RKP_RKPVB_SYS_MODULE:-/sys/module/rkpvb}"
+RKPVB_BOOT_ID="${RKP_RKPVB_BOOT_ID:-/proc/sys/kernel/random/boot_id}"
+RKPVB_UNAME_R="${RKP_RKPVB_UNAME_R:-}"
+RKPVB_LKM_DIR="${RKP_RKPVB_LKM_DIR:-$MODDIR/lkm}"
+RKPVB_INSMOD="${RKP_RKPVB_INSMOD:-/system/bin/insmod}"
+RKPVB_RMMOD="${RKP_RKPVB_RMMOD:-/system/bin/rmmod}"
+RKPVB_AUTOLOAD_FLAG="$STATE_DIR/rkpvb_lkm_autoload"
+RKPVB_BOOTING_FLAG="$STATE_DIR/.rkpvb_lkm_booting"
+RKPVB_SAFE_FLAG="$STATE_DIR/rkpvb_lkm_safe"
 COMPANION_LOG="$STATE_DIR/companion.log"
 STATUS_LOG="$MODDIR/status.log"
 MODPROP="$MODDIR/module.prop"
@@ -1147,6 +1159,433 @@ green_vbstate=${green_vbstate}
 # "uid package" lines in that priority order, capped at the kernel limit of 32
 # entries / 4096 bytes. No-op when the feature node is absent, so it is safe on
 # any kernel. The kernel accepts the whole list in one write at offset 0.
+rkpvb_json_escape() {
+  printf '%s' "$1" | run_awk '
+    BEGIN { ORS = "" }
+    {
+      if (NR > 1) printf "\\n"
+      s = $0
+      gsub(/\r/, "", s)
+      gsub(/\\/, "\\\\", s)
+      gsub(/"/, "\\\"", s)
+      gsub(/\t/, "\\t", s)
+      printf "%s", s
+    }
+  '
+}
+
+rkpvb_read_config_state() {
+  # Returns: y | m | n | unreadable | missing | absent_key
+  if [ -r "$RKPVB_CONFIG_GZ" ]; then
+    cfg_cmd=""
+    if command -v gzip >/dev/null 2>&1; then
+      cfg_cmd="gzip -dc"
+    elif command -v zcat >/dev/null 2>&1; then
+      cfg_cmd="zcat"
+    elif [ -n "${BUSYBOX_BIN:-}" ]; then
+      cfg_cmd="$BUSYBOX_BIN zcat"
+    else
+      printf 'unreadable'
+      return 0
+    fi
+    cfg_res=$($cfg_cmd "$RKPVB_CONFIG_GZ" 2>/dev/null | run_awk '
+      /^CONFIG_/ || /^# CONFIG_/ { has_cfg = 1 }
+      $0 == "CONFIG_RKPVB=y" { val = "y"; exit }
+      $0 == "CONFIG_RKPVB=m" { val = "m"; exit }
+      $0 == "CONFIG_RKPVB=n" || $0 == "# CONFIG_RKPVB is not set" { val = "n"; exit }
+      END {
+        if (val != "") print val
+        else if (has_cfg) print "absent_key"
+        else print "unreadable"
+      }
+    ')
+    printf '%s' "${cfg_res:-unreadable}"
+  elif [ -e "$RKPVB_CONFIG_GZ" ]; then
+    printf 'unreadable'
+  else
+    printf 'missing'
+  fi
+}
+
+rkpvb_read_lkm_state() {
+  # Returns: loaded | not_listed | unreadable
+  if [ -r "$RKPVB_MODULES" ]; then
+    if run_awk '$1 == "rkpvb" { found=1 } END { exit found ? 0 : 1 }' "$RKPVB_MODULES" 2>/dev/null; then
+      printf 'loaded'
+    elif [ -d "$RKPVB_SYS_MODULE" ] && [ -e "$RKPVB_SYS_MODULE/refcnt" ]; then
+      printf 'loaded'
+    else
+      printf 'not_listed'
+    fi
+  elif [ -d "$RKPVB_SYS_MODULE" ] && [ -e "$RKPVB_SYS_MODULE/refcnt" ]; then
+    printf 'loaded'
+  else
+    printf 'unreadable'
+  fi
+}
+
+rkpvb_kmi_tag() {
+  k_rel="${1:-$RKPVB_UNAME_R}"
+  [ -n "$k_rel" ] || k_rel=$(uname -r 2>/dev/null | tr -d '\r\n')
+  k_kv=$(printf '%s' "$k_rel" | cut -d. -f1,2)
+  k_av=$(printf '%s' "$k_rel" | grep -oE 'android[0-9]+' | head -n 1)
+  printf '%s' "${k_av:+$k_av-}$k_kv"
+}
+
+rkpvb_lkm_candidates() {
+  k_tag=$(rkpvb_kmi_tag "${1:-}")
+  k_kv="${k_tag##*-}"
+  [ -d "$RKPVB_LKM_DIR" ] || return 0
+  # Exact KMI match first (including generation-split kg5/kg6 variants)
+  for k_exact in "$RKPVB_LKM_DIR/rkpvb-$k_tag.ko" "$RKPVB_LKM_DIR"/rkpvb-"$k_tag"-kg*.ko; do
+    [ -f "$k_exact" ] && printf '%s\n' "$k_exact"
+  done
+  # Fallback to same kernel major.minor if exact android generation isn't present
+  for k_cand in "$RKPVB_LKM_DIR"/rkpvb-*-"$k_kv".ko "$RKPVB_LKM_DIR"/rkpvb-*-"$k_kv"-kg*.ko; do
+    [ -f "$k_cand" ] || continue
+    case "$k_cand" in
+      "$RKPVB_LKM_DIR/rkpvb-$k_tag.ko"|"$RKPVB_LKM_DIR"/rkpvb-"$k_tag"-kg*.ko) continue ;;
+    esac
+    printf '%s\n' "$k_cand"
+  done
+}
+
+rkpvb_has_lkm_candidate() {
+  rkpvb_first_ko=$(rkpvb_lkm_candidates "${1:-}" | head -n 1)
+  [ -n "$rkpvb_first_ko" ] && [ -f "$rkpvb_first_ko" ]
+}
+
+rkpvb_insmod_ko() {
+  ko_path="$1"
+  if [ -x "$RKPVB_INSMOD" ]; then
+    ko_out=$("$RKPVB_INSMOD" "$ko_path" 2>&1) && return 0
+    case "$ko_out" in
+      *"File exists"*) return 0 ;;
+    esac
+  else
+    ko_out="insmod not found at $RKPVB_INSMOD"
+  fi
+  if command -v ksud >/dev/null 2>&1 && ksud -h 2>&1 | grep -qE '^[[:space:]]+insmod([[:space:]]|$)'; then
+    ko_out=$(ksud insmod "$ko_path" 2>&1) && return 0
+    case "$ko_out" in
+      *"File exists"*) return 0 ;;
+    esac
+  fi
+  printf '%s\n' "$ko_out" >&2
+  return 1
+}
+
+rkpvb_load_lkm() {
+  ensure_state_dir || true
+  rm -f "$RKPVB_SAFE_FLAG" 2>/dev/null || true
+  if [ "$(rkpvb_read_config_state)" = "y" ]; then
+    rkpvb_sync >/dev/null 2>&1 || true
+    printf 'already_builtin\n'
+    return 0
+  fi
+  if [ -r "$RKPVB_STATUS" ]; then
+    if [ "$(rkpvb_read_lkm_state)" = "loaded" ]; then
+      write_file_atomic "$RKPVB_AUTOLOAD_FLAG" "1
+" 0644 || true
+    fi
+    rkpvb_sync >/dev/null 2>&1 || true
+    printf 'already_available\n'
+    return 0
+  fi
+  ko_tried=0
+  ko_last_err=""
+  for ko_file in $(rkpvb_lkm_candidates); do
+    ko_tried=1
+    if ko_last_err=$(rkpvb_insmod_ko "$ko_file" 2>&1); then
+      if [ -r "$RKPVB_STATUS" ] || [ "$(rkpvb_read_lkm_state)" = "loaded" ]; then
+        write_file_atomic "$RKPVB_AUTOLOAD_FLAG" "1
+" 0644 || true
+        rkpvb_sync >/dev/null 2>&1 || true
+        printf 'loaded %s\n' "$(basename "$ko_file")"
+        return 0
+      fi
+    fi
+  done
+  if [ "$ko_tried" -eq 0 ]; then
+    printf 'No matching rkpvb LKM bundled for %s\n' "$(rkpvb_kmi_tag)" >&2
+    return 1
+  fi
+  [ -n "$ko_last_err" ] && printf '%s\n' "$ko_last_err" >&2
+  return 1
+}
+
+rkpvb_unload_lkm() {
+  rm -f "$RKPVB_AUTOLOAD_FLAG" "$RKPVB_BOOTING_FLAG" "$RKPVB_SAFE_FLAG" 2>/dev/null || true
+  # Immediately disarm breakpoints and clear targets so rkpvb is completely inert
+  if [ -w "$RKPVB_ENABLE" ]; then
+    printf '0\n' > "$RKPVB_ENABLE" 2>/dev/null || true
+  fi
+  if [ -w "$RKPVB_TARGETS" ]; then
+    printf '\n' > "$RKPVB_TARGETS" 2>/dev/null || true
+  fi
+  if [ "$(rkpvb_read_lkm_state)" != "loaded" ]; then
+    printf 'not_loaded\n'
+    return 0
+  fi
+  if [ -x "$RKPVB_RMMOD" ] && "$RKPVB_RMMOD" rkpvb >/dev/null 2>&1; then
+    printf 'unloaded\n'
+    return 0
+  fi
+  if command -v rmmod >/dev/null 2>&1 && rmmod rkpvb >/dev/null 2>&1; then
+    printf 'unloaded\n'
+    return 0
+  fi
+  # rkpvb LKM is intentionally [permanent] (no module_exit) for task_work safety:
+  # breakpoints are disarmed now and auto-load is disabled for the next reboot.
+  printf 'disabled_until_reboot\n'
+  return 0
+}
+
+rkpvb_boot_autoload() {
+  ensure_state_dir || true
+  b_id=""
+  [ -r "$RKPVB_BOOT_ID" ] && b_id=$(tr -d '\r\n ' < "$RKPVB_BOOT_ID" 2>/dev/null)
+
+  if [ -f "$RKPVB_BOOTING_FLAG" ]; then
+    prev_bid=$(tr -d '\r\n ' < "$RKPVB_BOOTING_FLAG" 2>/dev/null)
+    if [ -n "$b_id" ] && [ -n "$prev_bid" ] && [ "$prev_bid" != "$b_id" ]; then
+      write_file_atomic "$RKPVB_SAFE_FLAG" "1
+" 0644 || true
+      rm -f "$RKPVB_BOOTING_FLAG" 2>/dev/null || true
+      printf '[rkpvb] previous boot did not finish after LKM load; entering safe mode\n' >> "$STATUS_LOG" 2>/dev/null || true
+    else
+      rm -f "$RKPVB_BOOTING_FLAG" 2>/dev/null || true
+    fi
+  fi
+
+  if [ ! -f "$RKPVB_SAFE_FLAG" ] && [ -f "$RKPVB_AUTOLOAD_FLAG" ] && [ ! -r "$RKPVB_STATUS" ] && [ "$(rkpvb_read_config_state)" != "y" ]; then
+    if [ -n "$b_id" ]; then
+      write_file_atomic "$RKPVB_BOOTING_FLAG" "$b_id
+" 0644 || true
+      sync 2>/dev/null || true
+    fi
+    if msg=$(rkpvb_load_lkm 2>&1); then
+      printf '[rkpvb] boot autoload: %s\n' "$msg" >> "$STATUS_LOG" 2>/dev/null || true
+    else
+      printf '[rkpvb] boot autoload failed: %s\n' "$msg" >> "$STATUS_LOG" 2>/dev/null || true
+    fi
+    rm -f "$RKPVB_BOOTING_FLAG" 2>/dev/null || true
+  fi
+
+  rkpvb_sync >/dev/null 2>&1 || true
+}
+
+rkpvb_diag_json() {
+  diag_krel="$RKPVB_UNAME_R"
+  if [ -z "$diag_krel" ]; then
+    diag_krel=$(uname -r 2>/dev/null | tr -d '\r\n')
+  fi
+  [ -n "$diag_krel" ] || diag_krel="unknown"
+
+  diag_boot_id=""
+  if [ -r "$RKPVB_BOOT_ID" ]; then
+    diag_boot_id=$(tr -d '\r\n ' < "$RKPVB_BOOT_ID" 2>/dev/null)
+  fi
+
+  diag_checked_at=$(date -Iseconds 2>/dev/null || date '+%Y-%m-%dT%H:%M:%S%z' 2>/dev/null || printf '')
+  if [ -z "$diag_checked_at" ]; then
+    diag_checked_at="1970-01-01T00:00:00Z"
+  fi
+
+  # 1. Inspect kernel config & loaded modules (never touch disk .ko files)
+  diag_cfg=$(rkpvb_read_config_state)
+  diag_lkm=$(rkpvb_read_lkm_state)
+
+  # 2. Inspect /proc/rkpvb/status (read-only) and targets writability
+  diag_iface="unknown"
+  diag_iface_reason=""
+  diag_status_raw=""
+  diag_enabled="null"
+  diag_targets="null"
+  diag_armed="null"
+  diag_patched="null"
+  diag_deferred="null"
+  diag_miss_argv="null"
+  diag_miss_peek="null"
+  diag_miss_poke="null"
+  diag_miss_arm="null"
+  diag_brps="null"
+
+  if [ -r "$RKPVB_STATUS" ]; then
+    if diag_status_raw=$(cat "$RKPVB_STATUS" 2>/dev/null); then
+      diag_parsed=$(printf '%s\n' "$diag_status_raw" | run_awk '
+        {
+          gsub(/\r/, "")
+          if (NF == 2 && $2 ~ /^[0-9]+$/) {
+            vals[$1] = $2
+          }
+        }
+        END {
+          if (("enabled" in vals) && ("targets" in vals)) {
+            printf "OK|%s|%s|%s|%s|%s|%s|%s|%s|%s|%s\n",
+              vals["enabled"], vals["targets"],
+              ("armed" in vals ? vals["armed"] : "null"),
+              ("patched" in vals ? vals["patched"] : "null"),
+              ("deferred" in vals ? vals["deferred"] : "null"),
+              ("miss_argv" in vals ? vals["miss_argv"] : "null"),
+              ("miss_peek" in vals ? vals["miss_peek"] : "null"),
+              ("miss_poke" in vals ? vals["miss_poke"] : "null"),
+              ("miss_arm" in vals ? vals["miss_arm"] : "null"),
+              ("brps" in vals ? vals["brps"] : "null")
+          } else {
+            print "INVALID"
+          }
+        }
+      ')
+      case "$diag_parsed" in
+        OK\|*)
+          diag_iface="available"
+          old_ifs="$IFS"
+          IFS='|'
+          set -- $diag_parsed
+          IFS="$old_ifs"
+          diag_enabled="$2"
+          diag_targets="$3"
+          diag_armed="$4"
+          diag_patched="$5"
+          diag_deferred="$6"
+          diag_miss_argv="$7"
+          diag_miss_peek="$8"
+          diag_miss_poke="$9"
+          shift 9
+          diag_miss_arm="$1"
+          diag_brps="$2"
+          ;;
+        *)
+          diag_iface="invalid"
+          diag_iface_reason="status_format_invalid"
+          ;;
+      esac
+    else
+      diag_iface="denied"
+      diag_iface_reason="status_read_denied"
+    fi
+  elif [ -e "$RKPVB_STATUS" ]; then
+    diag_iface="denied"
+    diag_iface_reason="status_read_denied"
+  elif [ -d "$RKPVB_PROC_DIR" ]; then
+    diag_iface="missing"
+    diag_iface_reason="status_node_missing"
+  elif [ -e "$RKPVB_PROC_DIR" ]; then
+    diag_iface="denied"
+    diag_iface_reason="proc_dir_denied"
+  else
+    diag_iface="missing"
+    diag_iface_reason="interface_missing"
+  fi
+
+  if [ -w "$RKPVB_TARGETS" ]; then
+    diag_writable="true"
+  elif [ -e "$RKPVB_TARGETS" ]; then
+    diag_writable="false"
+  else
+    diag_writable="null"
+  fi
+
+  # 3. Determine source independently of interface readability
+  diag_source="unknown"
+  diag_reason="source_unverified"
+  if [ "$diag_cfg" = "y" ] && [ "$diag_lkm" = "loaded" ]; then
+    diag_source="unknown"
+    diag_reason="source_conflict"
+  elif [ "$diag_cfg" = "y" ]; then
+    diag_source="builtin"
+    if [ "$diag_iface" = "available" ]; then
+      diag_reason="builtin_config_and_interface"
+    elif [ -n "$diag_iface_reason" ]; then
+      diag_reason="$diag_iface_reason"
+    else
+      diag_reason="builtin_config"
+    fi
+  elif [ "$diag_lkm" = "loaded" ]; then
+    diag_source="lkm_loaded"
+    if [ "$diag_iface" = "available" ]; then
+      diag_reason="lkm_loaded_and_interface"
+    elif [ -n "$diag_iface_reason" ]; then
+      diag_reason="$diag_iface_reason"
+    else
+      diag_reason="lkm_loaded"
+    fi
+  elif [ "$diag_cfg" = "n" ] && [ "$diag_lkm" = "not_listed" ] && [ "$diag_iface" = "missing" ]; then
+    diag_source="unsupported"
+    diag_reason="config_disabled_and_no_module"
+  else
+    diag_source="unknown"
+    if [ "$diag_iface" = "available" ]; then
+      diag_reason="source_unverified"
+    elif [ "$diag_iface" = "invalid" ]; then
+      diag_reason="status_format_invalid"
+    elif [ "$diag_iface" = "denied" ]; then
+      diag_reason="$diag_iface_reason"
+    elif [ "$diag_cfg" = "m" ] && [ "$diag_lkm" = "not_listed" ]; then
+      diag_reason="lkm_not_loaded"
+    else
+      diag_reason="interface_missing"
+    fi
+  fi
+
+  diag_kmi=$(rkpvb_kmi_tag "$diag_krel")
+  if rkpvb_has_lkm_candidate "$diag_krel"; then
+    diag_lkm_avail="true"
+  else
+    diag_lkm_avail="false"
+  fi
+  if [ -f "$RKPVB_AUTOLOAD_FLAG" ]; then
+    diag_autoload="true"
+  else
+    diag_autoload="false"
+  fi
+  if [ -f "$RKPVB_SAFE_FLAG" ]; then
+    diag_safe="true"
+  else
+    diag_safe="false"
+  fi
+  diag_perm="false"
+  if [ "$diag_lkm" = "loaded" ] && [ -r "$RKPVB_MODULES" ]; then
+    if run_awk '$1 == "rkpvb" && index($0, "[permanent]") > 0 { found=1 } END { exit found ? 0 : 1 }' "$RKPVB_MODULES" 2>/dev/null; then
+      diag_perm="true"
+    fi
+  fi
+
+  printf '{\n'
+  printf '  "schema_version": 1,\n'
+  printf '  "kernel_release": "%s",\n' "$(rkpvb_json_escape "$diag_krel")"
+  printf '  "kmi": "%s",\n' "$(rkpvb_json_escape "$diag_kmi")"
+  printf '  "boot_id": %s,\n' "$(if [ -n "$diag_boot_id" ]; then printf '"%s"' "$(rkpvb_json_escape "$diag_boot_id")"; else printf 'null'; fi)"
+  printf '  "source": "%s",\n' "$diag_source"
+  printf '  "interface": "%s",\n' "$diag_iface"
+  printf '  "writable": %s,\n' "$diag_writable"
+  printf '  "lkm_available": %s,\n' "$diag_lkm_avail"
+  printf '  "autoload": %s,\n' "$diag_autoload"
+  printf '  "safe_mode": %s,\n' "$diag_safe"
+  printf '  "permanent": %s,\n' "$diag_perm"
+  printf '  "reason": "%s",\n' "$diag_reason"
+  printf '  "device_boot_state": null,\n'
+  printf '  "evidence": {\n'
+  printf '    "config_rkpvb": "%s",\n' "$diag_cfg"
+  printf '    "proc_modules": "%s"\n' "$diag_lkm"
+  printf '  },\n'
+  printf '  "counters": {\n'
+  printf '    "enabled": %s,\n' "$diag_enabled"
+  printf '    "targets": %s,\n' "$diag_targets"
+  printf '    "armed": %s,\n' "$diag_armed"
+  printf '    "patched": %s,\n' "$diag_patched"
+  printf '    "deferred": %s,\n' "$diag_deferred"
+  printf '    "miss_argv": %s,\n' "$diag_miss_argv"
+  printf '    "miss_peek": %s,\n' "$diag_miss_peek"
+  printf '    "miss_poke": %s,\n' "$diag_miss_poke"
+  printf '    "miss_arm": %s,\n' "$diag_miss_arm"
+  printf '    "brps": %s\n' "$diag_brps"
+  printf '  },\n'
+  printf '  "checked_at": "%s"\n' "$(rkpvb_json_escape "$diag_checked_at")"
+  printf '}\n'
+}
+
 rkpvb_sync() {
   [ -w "$RKPVB_TARGETS" ] || return 0
   load_conf_vars
@@ -1929,8 +2368,24 @@ case "$cmd" in
     fi
     ;;
 
+  rkpvb-diag)
+    rkpvb_diag_json
+    ;;
+
+  rkpvb-load-lkm)
+    rkpvb_load_lkm
+    ;;
+
+  rkpvb-unload-lkm)
+    rkpvb_unload_lkm
+    ;;
+
+  rkpvb-boot)
+    rkpvb_boot_autoload
+    ;;
+
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log|rkpvb-sync|rkpvb-status}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log|rkpvb-sync|rkpvb-status|rkpvb-diag|rkpvb-load-lkm|rkpvb-unload-lkm|rkpvb-boot}" >&2
     exit 2
     ;;
 esac

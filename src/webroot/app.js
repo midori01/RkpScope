@@ -281,7 +281,80 @@
         green_vbstate: ["Green RKP boot state", "Rewrites the RKP verified-boot state to green for detector and spoofed apps. Requires kernel support (rkpvb); no effect on stock kernels."],
         debug: ["Companion debug log", "Logs process names and policy decisions to /data/adb/rkp_scope/companion.log."],
       },
-      rkpvbUnsupported: "This kernel was not built with rkpvb support, so it cannot be enabled.",
+      rkpDiagTitle: "RKP Boot Status",
+      rkpDiagRecheck: "Recheck",
+      rkpDiagChecking: "Checking...",
+      rkpDiagKernel: "Kernel version",
+      rkpDiagSource: "Support source",
+      rkpDiagInterface: "Diagnostic interface",
+      rkpDiagWritable: "Control interface",
+      rkpDiagDeviceBoot: "Current device boot state",
+      rkpDiagCertBoot: "Boot state at cert issuance",
+      rkpDiagCheckedAt: "Last checked",
+      rkpDiagDetails: "View details",
+      rkpDiagStale: "Refresh failed; showing previous result.",
+      rkpDiagFailed: "Diagnostic check failed.",
+      rkpDiagUnknown: "Unknown",
+      rkpDiagNotSelected: "No certificate selected",
+      rkpDiagNoBootState: "Not recorded",
+      rkpDiagWritableYes: "Writable",
+      rkpDiagWritableNo: "Read-only / denied",
+      rkpDiagWritableUnknown: "Unavailable",
+      rkpDiagSources: {
+        builtin: "Built-in",
+        lkm_loaded: "LKM loaded",
+        unsupported: "Unsupported",
+        unknown: "Unknown",
+      },
+      rkpDiagInterfaces: {
+        available: "Readable",
+        denied: "Permission denied",
+        missing: "Not detected",
+        invalid: "Unrecognized format",
+        unknown: "Unknown",
+      },
+      rkpDiagReasons: {
+        builtin_config_and_interface: "CONFIG_RKPVB=y found in kernel config and /proc/rkpvb/status is readable.",
+        builtin_config: "CONFIG_RKPVB=y found in kernel config.",
+        lkm_loaded_and_interface: "rkpvb module is loaded in the running kernel and /proc/rkpvb/status is readable.",
+        lkm_loaded: "rkpvb module is loaded in the running kernel.",
+        lkm_not_loaded: "Kernel config indicates a module (CONFIG_RKPVB=m), but it is not loaded in this boot.",
+        config_disabled_and_no_module: "CONFIG_RKPVB is disabled in kernel config, no module is loaded, and no interface exists.",
+        source_conflict: "Conflicting evidence: kernel config says built-in while a module is also loaded.",
+        source_unverified: "Interface is readable, but kernel config / module source could not be verified.",
+        status_format_invalid: "/proc/rkpvb/status was read, but its format was not recognized.",
+        status_read_denied: "Permission denied when reading /proc/rkpvb/status.",
+        status_node_missing: "/proc/rkpvb exists, but the status node was not found.",
+        proc_dir_denied: "Permission denied when accessing /proc/rkpvb.",
+        interface_missing: "No rkpvb interface detected in this boot.",
+      },
+      rkpDiagEvidenceConfig: "Kernel config (CONFIG_RKPVB)",
+      rkpDiagEvidenceModules: "Loaded modules (/proc/modules)",
+      rkpDiagEvidenceReason: "Reason",
+      rkpDiagEvidenceCounters: "Status counters",
+      rkpDiagLoadLkm: (kmi) => (kmi ? `Load LKM (${kmi})` : "Load LKM"),
+      rkpDiagReenableLkm: "Enable auto-load",
+      rkpDiagLoadingLkm: "Loading LKM...",
+      rkpDiagUnloadLkm: "Unload LKM",
+      rkpDiagUnloadingLkm: "Unloading...",
+      rkpDiagConfirmUnload: "Disable rkpvb now and stop auto-loading the LKM on future reboots?",
+      rkpDiagLkmHintReady: "Not built into this kernel. Load the bundled LKM to enable (auto-loads after reboot).",
+      rkpDiagLkmHintMissing: (kmi) => `No bundled rkpvb LKM for ${kmi || "this kernel"}.`,
+      rkpDiagLkmHintLoaded: "LKM active and set to auto-load on boot.",
+      rkpDiagLkmHintDisabledReboot: "rkpvb is stopped and auto-load is off. Reboot to remove the permanent module from memory.",
+      rkpDiagSafeModeWarn: "Safe mode: previous boot did not finish after loading LKM. Auto-load paused; tap Load LKM to retry.",
+      rkpDiagLkmLoadedToast: "rkpvb LKM loaded (auto-load enabled)",
+      rkpDiagLkmUnloadedToast: "rkpvb LKM unloaded",
+      rkpDiagLkmDisabledToast: "rkpvb disarmed; auto-load disabled for next reboot",
+      rkpDiagAutoload: "Boot auto-load",
+      rkpDiagAutoloadOn: "Enabled",
+      rkpDiagAutoloadOff: "Disabled",
+      rkpDiagAutoloadSafe: "Paused (safe mode)",
+      rkpDiagBadgeReady: "LKM Available",
+      rkpDiagBadgeNotLoaded: "Not Loaded",
+      rkpDiagBadgePendingUnload: "Reboot to unload",
+      rkpDiagSwitchOnToast: "Green RKP boot state enabled",
+      rkpDiagSwitchOffToast: "Green RKP boot state disabled",
       kvLabels: {
         stock_mfr: "Captured Stock Mfr",
         stock_attest: "Stock Attest Mfr",
@@ -528,7 +601,80 @@
         green_vbstate: ["RKP ブート状態を green 化", "検知系アプリと偽装対象アプリ向けに RKP の verified-boot state を green に書き換えます。カーネル側の対応（rkpvb）が必要で、非対応カーネルでは無効です。"],
         debug: ["デバッグログ記録", "プロセス名と判定結果を /data/adb/rkp_scope/companion.log に記録します。"],
       },
-      rkpvbUnsupported: "このカーネルは rkpvb に対応していないため、有効にできません。",
+      rkpDiagTitle: "RKP ブート状態",
+      rkpDiagRecheck: "再検出",
+      rkpDiagChecking: "検出中...",
+      rkpDiagKernel: "カーネルバージョン",
+      rkpDiagSource: "サポート元",
+      rkpDiagInterface: "診断インターフェース",
+      rkpDiagWritable: "制御インターフェース",
+      rkpDiagDeviceBoot: "現在のデバイスブート状態",
+      rkpDiagCertBoot: "証明書発行時のブート状態",
+      rkpDiagCheckedAt: "最終検出",
+      rkpDiagDetails: "詳細・根拠を表示",
+      rkpDiagStale: "再検出に失敗しました。前回の結果を表示しています。",
+      rkpDiagFailed: "診断に失敗しました。",
+      rkpDiagUnknown: "不明",
+      rkpDiagNotSelected: "証明書が未選択",
+      rkpDiagNoBootState: "記録なし",
+      rkpDiagWritableYes: "書き込み可",
+      rkpDiagWritableNo: "権限不足",
+      rkpDiagWritableUnknown: "取得不可",
+      rkpDiagSources: {
+        builtin: "カーネル内蔵",
+        lkm_loaded: "LKM 読み込み済み",
+        unsupported: "非対応",
+        unknown: "不明",
+      },
+      rkpDiagInterfaces: {
+        available: "読み取り可",
+        denied: "権限不足",
+        missing: "未検出",
+        invalid: "形式不明",
+        unknown: "不明",
+      },
+      rkpDiagReasons: {
+        builtin_config_and_interface: "カーネル設定に CONFIG_RKPVB=y があり、/proc/rkpvb/status を読み取れました。",
+        builtin_config: "カーネル設定に CONFIG_RKPVB=y が確認できました。",
+        lkm_loaded_and_interface: "実行中カーネルで rkpvb モジュールが読み込まれており、/proc/rkpvb/status を読み取れました。",
+        lkm_loaded: "実行中カーネルで rkpvb モジュールが読み込まれています。",
+        lkm_not_loaded: "カーネル設定はモジュール（CONFIG_RKPVB=m）ですが、今回の起動では未読み込みです。",
+        config_disabled_and_no_module: "カーネル設定で無効、モジュール未読み込み、インターフェース未検出です。",
+        source_conflict: "根拠が矛盾しています（内蔵設定とモジュール読み込みの両方を検出）。",
+        source_unverified: "インターフェースは読み取れますが、内蔵／モジュールの根拠を確認できませんでした。",
+        status_format_invalid: "/proc/rkpvb/status は読み取れましたが、形式を認識できませんでした。",
+        status_read_denied: "/proc/rkpvb/status の読み取り権限が不足しています。",
+        status_node_missing: "/proc/rkpvb は存在しますが status ノードがありません。",
+        proc_dir_denied: "/proc/rkpvb へのアクセス権限が不足しています。",
+        interface_missing: "今回の起動では rkpvb インターフェースが検出されていません。",
+      },
+      rkpDiagEvidenceConfig: "カーネル設定 (CONFIG_RKPVB)",
+      rkpDiagEvidenceModules: "読み込み済みモジュール (/proc/modules)",
+      rkpDiagEvidenceReason: "判定理由",
+      rkpDiagEvidenceCounters: "ステータスカウンター",
+      rkpDiagLoadLkm: (kmi) => (kmi ? `LKM を読み込み (${kmi})` : "LKM を読み込み"),
+      rkpDiagReenableLkm: "自動読み込みを再有効化",
+      rkpDiagLoadingLkm: "LKM を読み込み中...",
+      rkpDiagUnloadLkm: "LKM をアンロード",
+      rkpDiagUnloadingLkm: "アンロード中...",
+      rkpDiagConfirmUnload: "rkpvb を今すぐ無効化し、次回再起動以降の自動読み込みを停止しますか？",
+      rkpDiagLkmHintReady: "このカーネルには未内蔵です。同梱の LKM を読み込むと有効化できます（再起動後も自動読み込み）。",
+      rkpDiagLkmHintMissing: (kmi) => `${kmi || "このカーネル"} 向けの rkpvb LKM は同梱されていません。`,
+      rkpDiagLkmHintLoaded: "LKM は有効で、再起動時も自動で読み込まれます。",
+      rkpDiagLkmHintDisabledReboot: "rkpvb は停止済みで自動読み込みもオフです。メモリから完全に外すには再起動してください。",
+      rkpDiagSafeModeWarn: "セーフモード：前回の起動が LKM 読み込み後に完了しなかったため自動読み込みを一時停止しました。",
+      rkpDiagLkmLoadedToast: "rkpvb LKM を読み込みました（自動読み込み有効）",
+      rkpDiagLkmUnloadedToast: "rkpvb LKM をアンロードしました",
+      rkpDiagLkmDisabledToast: "rkpvb を停止し、次回再起動の自動読み込みを無効にしました",
+      rkpDiagAutoload: "起動時の自動読み込み",
+      rkpDiagAutoloadOn: "有効",
+      rkpDiagAutoloadOff: "無効",
+      rkpDiagAutoloadSafe: "一時停止（セーフモード）",
+      rkpDiagBadgeReady: "LKM 利用可",
+      rkpDiagBadgeNotLoaded: "未読み込み",
+      rkpDiagBadgePendingUnload: "再起動で解除",
+      rkpDiagSwitchOnToast: "RKP ブート状態の green 化を有効にしました",
+      rkpDiagSwitchOffToast: "RKP ブート状態の green 化を無効にしました",
       kvLabels: {
         stock_mfr: "純正メーカー",
         stock_attest: "純正 Attest 値",
@@ -597,6 +743,13 @@
     revocationPending: false,
     revocationSeq: 0,
     revocation: null,
+    rkpDiag: {
+      loading: false,
+      data: null,
+      error: "",
+      stale: false,
+      seq: 0,
+    },
     refreshPromise: null,
     queuedRefresh: null,
     packagesLoading: false,
@@ -1442,6 +1595,7 @@
       btn.disabled = busy || (activeLocked && btn.dataset.mode !== "default");
     });
     document.getElementById("sheet-restart-btn").disabled = busy || activeRestartHidden;
+    renderRkpDiagCard();
     renderBatchControls();
   }
 
@@ -1970,11 +2124,9 @@
     const keys = [
       "sync_omk",
       "spoof_vendor",
-      "green_vbstate",
     ];
     for (const key of keys) {
       const [title, desc] = strings.confLabels[key];
-      const unsupported = key === "green_vbstate" && s.conf.rkpvb_supported !== "1";
       const row = document.createElement("label");
       row.className = "switch-row";
       const textWrap = document.createElement("div");
@@ -1982,7 +2134,7 @@
       const strong = document.createElement("strong");
       strong.textContent = title;
       const span = document.createElement("span");
-      span.textContent = unsupported ? `${desc} ${strings.rkpvbUnsupported}` : desc;
+      span.textContent = desc;
       textWrap.append(strong, span);
 
       const input = document.createElement("input");
@@ -1990,7 +2142,7 @@
       input.dataset.confKey = key;
       input.defaultChecked = s.conf[key] === "1";
       input.checked = edits.get(key) ?? input.defaultChecked;
-      input.disabled = state.mutating || unsupported;
+      input.disabled = state.mutating;
       input.onchange = () => {
         if (state.mutating) {
           input.checked = !input.checked;
@@ -2351,6 +2503,246 @@
     });
   }
 
+  function getSelectedCertBootState() {
+    const info = state.keyboxInfo;
+    if (!info || !Array.isArray(info.files) || info.files.length === 0) {
+      return { kind: "none", value: null };
+    }
+    const activePath = (state.snapshot && state.snapshot.runtime && state.snapshot.runtime.keybox_path) || "";
+    const file = info.files.find((f) => f && f.path && f.path === activePath) || info.files[0];
+    if (!file || !Array.isArray(file.keys)) return { kind: "missing", value: null };
+    for (const key of file.keys) {
+      const certs = key && Array.isArray(key.certs) ? key.certs : [];
+      for (const c of certs) {
+        if (c && c.provisioning && typeof c.provisioning === "object" && !Array.isArray(c.provisioning)) {
+          if (c.provisioning["8"] !== undefined && c.provisioning["8"] !== null && String(c.provisioning["8"]) !== "") {
+            return { kind: "ok", value: String(c.provisioning["8"]) };
+          }
+        }
+      }
+    }
+    return { kind: "missing", value: null };
+  }
+
+  function renderRkpDiagCard() {
+    const titleEl = document.getElementById("rkp-diag-title");
+    if (!titleEl) return;
+    const strings = t();
+    const diag = state.rkpDiag;
+    const data = diag.data;
+
+    titleEl.textContent = strings.rkpDiagTitle;
+    const supported = state.snapshot && state.snapshot.conf && state.snapshot.conf.rkpvb_supported === "1";
+    const isBuiltin = Boolean(data) && data.source === "builtin";
+    const isLkmLoaded = Boolean(data) && data.source === "lkm_loaded";
+    const hasActiveSupport = supported || isBuiltin || isLkmLoaded || (Boolean(data) && data.interface === "available");
+
+    const badgeEl = document.getElementById("rkp-diag-badge");
+    const pendingRebootUnload = isLkmLoaded && data.autoload === false && data.permanent === true;
+    if (badgeEl) {
+      if (isBuiltin) {
+        badgeEl.className = "pill pill-ok";
+        badgeEl.textContent = strings.rkpDiagSources.builtin;
+      } else if (pendingRebootUnload) {
+        badgeEl.className = "pill pill-muted";
+        badgeEl.textContent = strings.rkpDiagBadgePendingUnload;
+      } else if (isLkmLoaded) {
+        badgeEl.className = "pill pill-ok";
+        badgeEl.textContent = strings.rkpDiagSources.lkm_loaded;
+      } else if (data && data.lkm_available) {
+        badgeEl.className = "pill pill-tonal";
+        badgeEl.textContent = strings.rkpDiagBadgeReady;
+      } else if (data && data.source === "unsupported") {
+        badgeEl.className = "pill pill-muted";
+        badgeEl.textContent = strings.rkpDiagSources.unsupported;
+      } else if (data) {
+        badgeEl.className = "pill pill-muted";
+        badgeEl.textContent = strings.rkpDiagBadgeNotLoaded;
+      } else {
+        badgeEl.className = "pill pill-muted hidden";
+        badgeEl.textContent = "";
+      }
+    }
+    const recheckBtn = document.getElementById("btn-rkp-diag-recheck");
+    recheckBtn.textContent = diag.loading ? strings.rkpDiagChecking : strings.rkpDiagRecheck;
+    recheckBtn.disabled = diag.loading || state.mutating;
+
+    const [vbTitle, vbDesc] = strings.confLabels.green_vbstate;
+    const vbTitleEl = document.getElementById("rkp-vbstate-title");
+    const vbDescEl = document.getElementById("rkp-vbstate-desc");
+    const vbToggle = document.getElementById("rkp-vbstate-toggle");
+    if (vbTitleEl && vbDescEl && vbToggle) {
+      vbTitleEl.textContent = vbTitle;
+      vbDescEl.textContent = vbDesc;
+      const vbEnabled = state.snapshot.conf.green_vbstate === "1" && !pendingRebootUnload;
+      if (!state.mutating) {
+        vbToggle.defaultChecked = vbEnabled;
+        vbToggle.checked = vbEnabled;
+      }
+      vbToggle.disabled = state.mutating || !supported || pendingRebootUnload;
+    }
+
+    const lkmRow = document.getElementById("rkp-diag-lkm-row");
+    const lkmBtn = document.getElementById("btn-rkp-load-lkm");
+    const unloadBtn = document.getElementById("btn-rkp-unload-lkm");
+    const lkmHint = document.getElementById("rkp-diag-lkm-hint");
+    if (lkmRow && lkmBtn && unloadBtn && lkmHint) {
+      lkmBtn.classList.add("hidden");
+      unloadBtn.classList.add("hidden");
+      lkmHint.classList.add("hidden");
+      if (isBuiltin) {
+        lkmRow.classList.add("hidden");
+      } else if (isLkmLoaded) {
+        lkmRow.classList.remove("hidden");
+        if (!data.autoload && data.permanent) {
+          lkmBtn.classList.remove("hidden");
+          lkmBtn.textContent = strings.rkpDiagReenableLkm;
+          lkmBtn.disabled = diag.loading || state.mutating;
+          lkmHint.textContent = strings.rkpDiagLkmHintDisabledReboot;
+        } else if (!data.autoload) {
+          unloadBtn.classList.remove("hidden");
+          unloadBtn.textContent = strings.rkpDiagUnloadLkm;
+          unloadBtn.disabled = diag.loading || state.mutating;
+          lkmBtn.classList.remove("hidden");
+          lkmBtn.textContent = strings.rkpDiagReenableLkm;
+          lkmBtn.disabled = diag.loading || state.mutating;
+          lkmHint.textContent = strings.rkpDiagLkmHintDisabledReboot;
+        } else {
+          unloadBtn.classList.remove("hidden");
+          unloadBtn.textContent = strings.rkpDiagUnloadLkm;
+          unloadBtn.disabled = diag.loading || state.mutating;
+          lkmHint.textContent = strings.rkpDiagLkmHintLoaded;
+        }
+        lkmHint.classList.remove("hidden");
+      } else if (data && !hasActiveSupport) {
+        lkmRow.classList.remove("hidden");
+        lkmBtn.classList.remove("hidden");
+        lkmBtn.textContent = strings.rkpDiagLoadLkm(data.kmi || "");
+        lkmBtn.disabled = !data.lkm_available || diag.loading || state.mutating;
+        lkmHint.textContent = data.lkm_available
+          ? strings.rkpDiagLkmHintReady
+          : strings.rkpDiagLkmHintMissing(data.kmi || "");
+        lkmHint.classList.remove("hidden");
+      } else {
+        lkmRow.classList.add("hidden");
+      }
+    }
+
+    const warnEl = document.getElementById("rkp-diag-warn");
+    if (diag.error) {
+      warnEl.textContent = diag.stale ? strings.rkpDiagStale : `${strings.rkpDiagFailed} ${diag.error}`;
+      warnEl.classList.remove("hidden");
+    } else if (data && data.safe_mode && !isBuiltin) {
+      warnEl.textContent = strings.rkpDiagSafeModeWarn;
+      warnEl.classList.remove("hidden");
+    } else {
+      warnEl.textContent = "";
+      warnEl.classList.add("hidden");
+    }
+
+    const certBoot = getSelectedCertBootState();
+    let certBootText = strings.rkpDiagNotSelected;
+    if (certBoot.kind === "ok") certBootText = certBoot.value;
+    else if (certBoot.kind === "missing") certBootText = strings.rkpDiagNoBootState;
+
+    const sourceText = data
+      ? (strings.rkpDiagSources[data.source] || strings.rkpDiagUnknown)
+      : (diag.loading ? strings.rkpDiagChecking : strings.rkpDiagUnknown);
+    const ifaceText = data
+      ? (strings.rkpDiagInterfaces[data.interface] || strings.rkpDiagUnknown)
+      : (diag.loading ? strings.rkpDiagChecking : strings.rkpDiagUnknown);
+    let writableText = strings.rkpDiagWritableUnknown;
+    if (data) {
+      if (data.writable === true) writableText = strings.rkpDiagWritableYes;
+      else if (data.writable === false) writableText = strings.rkpDiagWritableNo;
+    }
+    const devBootText = (data && data.device_boot_state) ? String(data.device_boot_state) : strings.rkpDiagUnknown;
+    const checkedText = (data && data.checked_at) ? String(data.checked_at) : "-";
+
+    const rows = [
+      [strings.rkpDiagKernel, (data && data.kernel_release) || "-"],
+      [strings.rkpDiagSource, sourceText],
+    ];
+    if (data && !isBuiltin) {
+      const autoText = data.safe_mode
+        ? strings.rkpDiagAutoloadSafe
+        : (data.autoload ? strings.rkpDiagAutoloadOn : strings.rkpDiagAutoloadOff);
+      rows.push([strings.rkpDiagAutoload, autoText]);
+    }
+    rows.push([strings.rkpDiagCertBoot, certBootText]);
+    fillKvGrid("rkp-diag-grid", rows);
+
+    const detailsEl = document.getElementById("rkp-diag-details");
+    const summaryEl = document.getElementById("rkp-diag-details-summary");
+    const evEl = document.getElementById("rkp-diag-evidence");
+    summaryEl.textContent = strings.rkpDiagDetails;
+    evEl.textContent = "";
+    if (data) {
+      detailsEl.classList.remove("hidden");
+      const addLine = (label, value) => {
+        const div = document.createElement("div");
+        div.className = "kb-cert-line";
+        div.textContent = `${label}: ${value}`;
+        evEl.appendChild(div);
+      };
+      addLine(strings.rkpDiagInterface, ifaceText);
+      addLine(strings.rkpDiagWritable, writableText);
+      addLine(strings.rkpDiagDeviceBoot, devBootText);
+      addLine(strings.rkpDiagCheckedAt, checkedText);
+      const reasonText = strings.rkpDiagReasons[data.reason] || data.reason || "-";
+      addLine(strings.rkpDiagEvidenceReason, reasonText);
+      if (data.evidence && typeof data.evidence === "object") {
+        addLine(strings.rkpDiagEvidenceConfig, String(data.evidence.config_rkpvb || "unknown"));
+        addLine(strings.rkpDiagEvidenceModules, String(data.evidence.proc_modules || "unknown"));
+      }
+      if (data.counters && typeof data.counters === "object" && data.counters.enabled !== null) {
+        const c = data.counters;
+        const summary = `enabled=${c.enabled}, targets=${c.targets}, armed=${c.armed}, patched=${c.patched}, deferred=${c.deferred}, miss=${c.miss_argv}/${c.miss_peek}/${c.miss_poke}/${c.miss_arm}`;
+        addLine(strings.rkpDiagEvidenceCounters, summary);
+      }
+    } else {
+      detailsEl.classList.add("hidden");
+    }
+  }
+
+  async function loadRkpDiag() {
+    const seq = ++state.rkpDiag.seq;
+    if (!window.ksu) {
+      state.rkpDiag.loading = false;
+      state.rkpDiag.error = "";
+      state.rkpDiag.stale = false;
+      state.rkpDiag.data = null;
+      renderRkpDiagCard();
+      return;
+    }
+    state.rkpDiag.loading = true;
+    state.rkpDiag.error = "";
+    renderRkpDiagCard();
+    await nextFrame();
+    if (seq !== state.rkpDiag.seq) return;
+    try {
+      const raw = await execRoot(ctrlCmd(["rkpvb-diag"]), { async: true });
+      if (seq !== state.rkpDiag.seq) return;
+      const data = JSON.parse(raw);
+      if (!data || typeof data !== "object" || Array.isArray(data) || data.schema_version !== 1) {
+        throw new Error("Invalid rkpvb-diag response");
+      }
+      state.rkpDiag.data = data;
+      state.rkpDiag.error = "";
+      state.rkpDiag.stale = false;
+    } catch (err) {
+      if (seq !== state.rkpDiag.seq) return;
+      state.rkpDiag.error = (err && err.message) ? err.message : String(err);
+      state.rkpDiag.stale = state.rkpDiag.data !== null;
+    } finally {
+      if (seq === state.rkpDiag.seq) {
+        state.rkpDiag.loading = false;
+        renderSettingsAndLogs();
+        renderRkpDiagCard();
+      }
+    }
+  }
+
   function renderAll(compLog) {
     renderStaticI18n();
     renderHeaderAndHero();
@@ -2359,6 +2751,7 @@
     renderOverview();
     renderKeyboxTab();
     renderSettingsAndLogs(compLog);
+    renderRkpDiagCard();
   }
 
   async function loadKeyboxInfoNow(preserveRevocation = false) {
@@ -2407,6 +2800,7 @@
       if (seq === state.keyboxInfoSeq) {
         state.keyboxInfoLoading = false;
         renderKeyboxTab();
+        renderRkpDiagCard();
       }
     }
   }
@@ -2507,6 +2901,7 @@
         renderBatchControls();
         if (state.tab === "keybox") {
           if (!state.keyboxInfoLoading) loadKeyboxInfo();
+          if (window.ksu) loadRkpDiag();
         } else if (state.tab === "settings" && window.ksu) {
           const comp = await readCompanionLog();
           renderSettingsAndLogs(comp);
@@ -2524,7 +2919,10 @@
       const revSeq = state.revocationSeq;
       const revPending = state.revocationPending;
       await refreshAll(true, true);
-      if (state.tab === "keybox") await loadKeyboxInfo(revPending || revSeq !== state.revocationSeq);
+      if (state.tab === "keybox") {
+        await loadKeyboxInfo(revPending || revSeq !== state.revocationSeq);
+        await loadRkpDiag();
+      }
     };
 
     const searchInput = document.getElementById("app-search");
@@ -2706,7 +3104,6 @@
             "patch-conf",
             `sync_omk=${vals.sync_omk || "1"}`,
             `spoof_vendor=${vals.spoof_vendor || "0"}`,
-            `green_vbstate=${vals.green_vbstate || "1"}`,
           ]));
         }
         Object.assign(state.snapshot.conf, vals);
@@ -2825,6 +3222,88 @@
     document.getElementById("btn-refresh-log").onclick = async () => {
       await refreshAll(true);
     };
+
+    const diagRecheckBtn = document.getElementById("btn-rkp-diag-recheck");
+    if (diagRecheckBtn) {
+      diagRecheckBtn.onclick = () => {
+        if (state.mutating || state.rkpDiag.loading) return;
+        loadRkpDiag();
+      };
+    }
+
+    const vbToggleEl = document.getElementById("rkp-vbstate-toggle");
+    if (vbToggleEl) {
+      bindMutation(["rkp-vbstate-toggle"], async () => {
+        const conf = state.snapshot.conf;
+        const next = vbToggleEl.checked ? "1" : "0";
+        try {
+          if (window.ksu) {
+            await execRoot(ctrlCmd(["patch-conf", `green_vbstate=${next}`]));
+          }
+          conf.green_vbstate = next;
+          vbToggleEl.defaultChecked = next === "1";
+          await refreshAll(true);
+          await loadRkpDiag();
+          showToast(next === "1" ? t().rkpDiagSwitchOnToast : t().rkpDiagSwitchOffToast);
+        } catch (err) {
+          vbToggleEl.checked = conf.green_vbstate === "1";
+          await showHotApplyError(err);
+        }
+      }, "onchange");
+    }
+
+    const loadLkmBtn = document.getElementById("btn-rkp-load-lkm");
+    if (loadLkmBtn) {
+      bindMutation(["btn-rkp-load-lkm"], async () => {
+        const outEl = document.getElementById("rkp-diag-lkm-output");
+        if (outEl) {
+          outEl.classList.add("hidden");
+          outEl.textContent = "";
+        }
+        loadLkmBtn.textContent = t().rkpDiagLoadingLkm;
+        try {
+          if (window.ksu) await execRoot(ctrlCmd(["rkpvb-load-lkm"]), { async: true });
+          await refreshAll(true);
+          await loadRkpDiag();
+          showToast(t().rkpDiagLkmLoadedToast);
+        } catch (err) {
+          const msg = [err?.stderr, err?.stdout].filter(Boolean).join("\n") || err?.message || String(err);
+          if (outEl) {
+            outEl.textContent = msg;
+            outEl.classList.remove("hidden");
+          }
+          await loadRkpDiag();
+          throw err;
+        }
+      });
+    }
+
+    const unloadLkmBtn = document.getElementById("btn-rkp-unload-lkm");
+    if (unloadLkmBtn) {
+      bindMutation(["btn-rkp-unload-lkm"], async () => {
+        if (!window.confirm(t().rkpDiagConfirmUnload)) return;
+        const outEl = document.getElementById("rkp-diag-lkm-output");
+        if (outEl) {
+          outEl.classList.add("hidden");
+          outEl.textContent = "";
+        }
+        unloadLkmBtn.textContent = t().rkpDiagUnloadingLkm;
+        try {
+          const output = window.ksu ? (await execRoot(ctrlCmd(["rkpvb-unload-lkm"]), { async: true })).trim() : "";
+          await refreshAll(true);
+          await loadRkpDiag();
+          showToast(output === "unloaded" ? t().rkpDiagLkmUnloadedToast : t().rkpDiagLkmDisabledToast);
+        } catch (err) {
+          const msg = [err?.stderr, err?.stdout].filter(Boolean).join("\n") || err?.message || String(err);
+          if (outEl) {
+            outEl.textContent = msg;
+            outEl.classList.remove("hidden");
+          }
+          await loadRkpDiag();
+          throw err;
+        }
+      });
+    }
 
     bindMutation(["btn-clear-log"], async () => {
       if (window.ksu) await execRoot(ctrlCmd(["clear-log"]));

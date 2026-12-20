@@ -183,6 +183,37 @@
             </div>
           </div>
         </div>
+
+        <div id="rkp-diag-card" class="card">
+          <div class="card-head-row">
+            <h2 id="rkp-diag-title"></h2>
+            <div class="mini-actions">
+              <span id="rkp-diag-badge" class="pill pill-muted hidden"></span>
+              <button id="btn-rkp-diag-recheck" class="chip-btn" type="button"></button>
+            </div>
+          </div>
+          <div id="rkp-diag-warn" class="warn-box hidden"></div>
+          <div class="switch-list">
+            <label class="switch-row" id="rkp-vbstate-row">
+              <div class="switch-label">
+                <strong id="rkp-vbstate-title"></strong>
+                <span id="rkp-vbstate-desc"></span>
+              </div>
+              <input id="rkp-vbstate-toggle" type="checkbox">
+            </label>
+          </div>
+          <div id="rkp-diag-grid" class="kv-grid"></div>
+          <details id="rkp-diag-details" class="kb-chain-details hidden">
+            <summary id="rkp-diag-details-summary"></summary>
+            <div id="rkp-diag-evidence" class="kb-chain-list"></div>
+          </details>
+          <p id="rkp-diag-lkm-hint" class="card-desc hidden"></p>
+          <div id="rkp-diag-lkm-row" class="action-row hidden">
+            <button id="btn-rkp-load-lkm" class="btn-filled-sm hidden" type="button"></button>
+            <button id="btn-rkp-unload-lkm" class="btn-outlined danger-text hidden" type="button"></button>
+          </div>
+          <pre id="rkp-diag-lkm-output" class="log-pre hidden" aria-live="polite"></pre>
+        </div>
       </section>
 
       <!-- Tab: Settings & Logs -->

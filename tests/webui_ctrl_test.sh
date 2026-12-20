@@ -1768,4 +1768,256 @@ PATH="$TMP/bin:$PATH" \
 rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/rkpvb_uidmap"
 echo "PASS: rkpvb-limits"
 
+# --- rkpvb-diag read-only diagnostics ---
+mkdir -p "$TMP/diag_proc" "$TMP/diag_sys_absent"
+printf 'CONFIG_RKPVB=y\n' | gzip -c > "$TMP/diag_cfg_y.gz"
+printf 'CONFIG_RKPVB=m\n' | gzip -c > "$TMP/diag_cfg_m.gz"
+printf '# CONFIG_RKPVB is not set\n' | gzip -c > "$TMP/diag_cfg_n.gz"
+printf 'ext4 12345 1 - Live 0x0\n' > "$TMP/diag_mods_none"
+printf 'rkpvb 16384 0 - Live 0x0\n' > "$TMP/diag_mods_loaded"
+printf 'boot-id-1234\n' > "$TMP/diag_boot_id"
+cat > "$TMP/diag_proc/status" <<'EOF'
+enabled 1
+targets 5
+va 0x0
+armed 0
+patched 2
+deferred 1
+miss_argv 0
+miss_peek 0
+miss_poke 0
+miss_arm 0
+brps 6
+EOF
+printf '10101 com.eltavine.duckdetector\n' > "$TMP/diag_proc/targets"
+printf '1\n' > "$TMP/diag_proc/enable"
+printf 'sync_omk=1\ngreen_vbstate=1\n' > "$TMP/state/user.conf"
+before_conf="$(cat "$TMP/state/user.conf")"
+before_targets="$(cat "$TMP/diag_proc/targets")"
+before_enable="$(cat "$TMP/diag_proc/enable")"
+
+# 1) Built-in + readable interface + read-only invariant
+diag_out=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_y.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_none" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  RKP_RKPVB_BOOT_ID="$TMP/diag_boot_id" \
+  RKP_RKPVB_UNAME_R="6.12.92-test" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_out" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["schema_version"] == 1
+assert d["kernel_release"] == "6.12.92-test"
+assert d["source"] == "builtin", d
+assert d["interface"] == "available", d
+assert d["writable"] is True, d
+assert d["device_boot_state"] is None, d
+assert d["counters"]["enabled"] == 1 and d["counters"]["targets"] == 5 and d["counters"]["patched"] == 2, d
+'
+[ "$(cat "$TMP/state/user.conf")" = "$before_conf" ] || { echo "FAIL: rkpvb-diag mutated user.conf" >&2; exit 1; }
+[ "$(cat "$TMP/diag_proc/targets")" = "$before_targets" ] || { echo "FAIL: rkpvb-diag mutated targets" >&2; exit 1; }
+[ "$(cat "$TMP/diag_proc/enable")" = "$before_enable" ] || { echo "FAIL: rkpvb-diag mutated enable" >&2; exit 1; }
+
+# 2) Built-in + denied interface (0000 mode)
+printf 'enabled 1\ntargets 0\n' > "$TMP/diag_proc/status_denied"
+chmod 0000 "$TMP/diag_proc/status_denied"
+diag_denied=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc/status_denied" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_y.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_none" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+chmod 0644 "$TMP/diag_proc/status_denied"
+printf '%s\n' "$diag_denied" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "builtin", d
+assert d["interface"] == "denied", d
+'
+
+# 3) LKM loaded + invalid format
+printf 'garbage line\n' > "$TMP/diag_proc/status_invalid"
+diag_inv=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc/status_invalid" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_m.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_loaded" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_inv" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "lkm_loaded", d
+assert d["interface"] == "invalid", d
+'
+
+# 4) Interface readable, config/modules unreadable -> source unknown, interface available
+diag_unk=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_absent.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_absent" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_unk" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "unknown", d
+assert d["interface"] == "available", d
+assert d["reason"] == "source_unverified", d
+'
+
+# 5) Conflict: config=y AND lkm loaded -> source unknown + source_conflict
+diag_conf=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_y.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_loaded" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_conf" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "unknown", d
+assert d["reason"] == "source_conflict", d
+'
+
+# 6) Explicit unsupported: config=n + not in /proc/modules + missing interface
+diag_unsup=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc_absent" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc_absent/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc_absent/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_n.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_none" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_unsup" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "unsupported", d
+assert d["interface"] == "missing", d
+'
+
+# 7) Missing interface alone without config proof must NOT report unsupported
+diag_miss=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc_absent" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc_absent/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc_absent/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_absent.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_none" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_miss" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "unknown", d
+assert d["interface"] == "missing", d
+'
+rm -f "$TMP/state/user.conf"
+echo "PASS: rkpvb-diag"
+
+# --- rkpvb-load-lkm and lkm_available ---
+mkdir -p "$TMP/lkm_dir" "$TMP/lkm_proc"
+: > "$TMP/lkm_dir/rkpvb-android16-6.12.ko"
+# Disk .ko alone must NOT report source=lkm_loaded, only lkm_available=true
+diag_lkm_disk=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc_absent" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc_absent/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc_absent/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_n.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_none" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  RKP_RKPVB_LKM_DIR="$TMP/lkm_dir" \
+  RKP_RKPVB_UNAME_R="6.12.92-android16-6-g1234" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_lkm_disk" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "unsupported", d
+assert d["kmi"] == "android16-6.12", d
+assert d["lkm_available"] is True, d
+'
+# Mock insmod creating /proc/rkpvb/status and verify rkpvb-load-lkm succeeds
+cat > "$TMP/bin/mock_insmod" <<EOF
+#!$SH_BIN
+[ -f "\$1" ] || exit 1
+printf 'enabled 1\ntargets 0\n' > "$TMP/lkm_proc/status"
+printf '%s\n' "\$1" > "$TMP/lkm_loaded_ko"
+exit 0
+EOF
+chmod +x "$TMP/bin/mock_insmod"
+load_out=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/lkm_proc" \
+  RKP_RKPVB_STATUS="$TMP/lkm_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_LKM_DIR="$TMP/lkm_dir" \
+  RKP_RKPVB_INSMOD="$TMP/bin/mock_insmod" \
+  RKP_RKPVB_UNAME_R="6.12.92-android16-6-g1234" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-load-lkm)
+[ "$load_out" = "loaded rkpvb-android16-6.12.ko" ] || { echo "FAIL: unexpected rkpvb-load-lkm output: $load_out" >&2; exit 1; }
+[ "$(cat "$TMP/lkm_loaded_ko")" = "$TMP/lkm_dir/rkpvb-android16-6.12.ko" ] || { echo "FAIL: wrong ko loaded" >&2; exit 1; }
+[ -f "$TMP/state/rkpvb_lkm_autoload" ] || { echo "FAIL: rkpvb-load-lkm did not enable autoload" >&2; exit 1; }
+
+# rkpvb-unload-lkm: disables autoload, sets enable=0, clears targets, returns disabled_until_reboot when rmmod fails
+printf '1\n' > "$TMP/lkm_proc/enable"
+printf '10101 com.eltavine.duckdetector\n' > "$TMP/lkm_proc/targets"
+cat > "$TMP/bin/mock_rmmod_fail" <<EOF
+#!$SH_BIN
+exit 1
+EOF
+chmod +x "$TMP/bin/mock_rmmod_fail"
+unload_out=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/lkm_proc" \
+  RKP_RKPVB_STATUS="$TMP/lkm_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_loaded" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  RKP_RKPVB_RMMOD="$TMP/bin/mock_rmmod_fail" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-unload-lkm)
+[ "$unload_out" = "disabled_until_reboot" ] || { echo "FAIL: unexpected unload output: $unload_out" >&2; exit 1; }
+[ ! -f "$TMP/state/rkpvb_lkm_autoload" ] || { echo "FAIL: unload left autoload flag" >&2; exit 1; }
+grep -qxF "0" "$TMP/lkm_proc/enable" || { echo "FAIL: unload did not set enable=0" >&2; exit 1; }
+
+# rkpvb-boot safe mode: stale boot_id in .rkpvb_lkm_booting triggers safe_mode and skips loading
+printf '1\n' > "$TMP/state/rkpvb_lkm_autoload"
+printf 'old-boot-id\n' > "$TMP/state/.rkpvb_lkm_booting"
+printf 'new-boot-id\n' > "$TMP/diag_boot_id"
+rm -f "$TMP/lkm_proc/status" "$TMP/lkm_loaded_ko"
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/lkm_proc" \
+  RKP_RKPVB_STATUS="$TMP/lkm_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_LKM_DIR="$TMP/lkm_dir" \
+  RKP_RKPVB_INSMOD="$TMP/bin/mock_insmod" \
+  RKP_RKPVB_BOOT_ID="$TMP/diag_boot_id" \
+  RKP_RKPVB_UNAME_R="6.12.92-android16-6-g1234" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-boot
+[ -f "$TMP/state/rkpvb_lkm_safe" ] || { echo "FAIL: rkpvb-boot did not enter safe mode" >&2; exit 1; }
+[ ! -f "$TMP/lkm_loaded_ko" ] || { echo "FAIL: rkpvb-boot loaded LKM in safe mode" >&2; exit 1; }
+rm -f "$TMP/state/rkpvb_lkm_safe" "$TMP/state/rkpvb_lkm_autoload" "$TMP/state/.rkpvb_lkm_booting"
+echo "PASS: rkpvb-load-lkm"
+
 echo "PASS: webui_ctrl_test"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.0
+
+- Added bundled **rkpvb LKM** support for stock GKI 5.10–6.18 kernels (`android12-5.10` through `android17-6.18-kg6`). Kernels without built-in `rkpvb` can now load the matching `.ko` directly from the WebUI, with persistent boot auto-load, a `boot_id`-based safe mode guard against incomplete boots, and an **Unload LKM** action that immediately disarms `rkpvb` and disables auto-load for subsequent reboots.
+- Added a dedicated **RKP Boot Status** card to the **Keybox** tab, bringing together the **Green RKP boot state** switch, a Built-in / LKM status badge, kernel & certificate `vb_state` summary, LKM Load/Unload controls, and a collapsible **View details** diagnostics panel (read-only kernel config, `/proc/modules`, `/proc/rkpvb/status` counters, and interface permissions).
+- CI now fetches `rkpvb` source directly from `gki_ksu_workflow`, compiles all 9 GKI LKMs in parallel with the module build via DDK, and assembles them into the release archive.
+
 ## 1.10.2
 
 - Fixed **Green RKP boot state** still coming up empty after a cold reboot: on FBE devices, `boot-completed` runs before first unlock while `/data/data` (CE storage) is still encrypted, so resolving app uids from `/data/data` returned nothing. RKP Scope now resolves app uids from `/data/system/packages.list` first, with `/data/user_de/0` and `/data/data` as fallbacks, so scoped apps are programmed before unlock.

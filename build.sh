@@ -251,6 +251,18 @@ cp src/shell/uninstall.sh "$STAGE_DIR/uninstall.sh"
 cp src/shell/webui_ctrl.sh "$STAGE_DIR/webui_ctrl.sh"
 cp src/config/detectors.list "$STAGE_DIR/detectors.list"
 cp build/kbtool.jar "$STAGE_DIR/kbtool.jar"
+if [ -d build/lkm ]; then
+    lkm_found=0
+    for ko in build/lkm/rkpvb-*.ko; do
+        [ -f "$ko" ] || continue
+        if [ "$lkm_found" -eq 0 ]; then
+            mkdir -p "$STAGE_DIR/lkm"
+            lkm_found=1
+        fi
+        cp "$ko" "$STAGE_DIR/lkm/"
+        chmod 0644 "$STAGE_DIR/lkm/$(basename "$ko")"
+    done
+fi
 
 chmod 0755 \
     "$STAGE_DIR/webroot" \
