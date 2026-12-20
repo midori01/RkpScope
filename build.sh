@@ -250,6 +250,7 @@ cp src/shell/customize.sh "$STAGE_DIR/customize.sh"
 cp src/shell/uninstall.sh "$STAGE_DIR/uninstall.sh"
 cp src/shell/webui_ctrl.sh "$STAGE_DIR/webui_ctrl.sh"
 cp src/config/detectors.list "$STAGE_DIR/detectors.list"
+cp src/config/user_green.list "$STAGE_DIR/user_green.list"
 cp build/kbtool.jar "$STAGE_DIR/kbtool.jar"
 if [ -d build/lkm ]; then
     lkm_found=0
@@ -281,6 +282,7 @@ chmod 0644 \
     "$STAGE_DIR/asn1_rkp.sh" \
     "$STAGE_DIR/customize.sh" \
     "$STAGE_DIR/detectors.list" \
+    "$STAGE_DIR/user_green.list" \
     "$STAGE_DIR/kbtool.jar" \
     "$STAGE_DIR/webroot/index.html" \
     "$STAGE_DIR/webroot/styles.css" \

@@ -1461,8 +1461,8 @@ EOF
 chmod +x "$TMP/bin/pm"
 
 pkgs_uid="$(PATH="$TMP/bin:$PATH" ctrl list-pkgs)"
-printf '%s\n' "$pkgs_uid" | grep -qxF "$(printf 'com.google.android.gms\t1\t10200')" || { echo "FAIL: list-pkgs system uid" >&2; exit 1; }
-printf '%s\n' "$pkgs_uid" | grep -qxF "$(printf 'com.eltavine.duckdetector\t0\t10439')" || { echo "FAIL: list-pkgs user uid" >&2; exit 1; }
+printf '%s\n' "$pkgs_uid" | grep -qxF "$(printf 'com.google.android.gms\t1\t10200\t0')" || { echo "FAIL: list-pkgs system uid" >&2; exit 1; }
+printf '%s\n' "$pkgs_uid" | grep -qxF "$(printf 'com.eltavine.duckdetector\t0\t10439\t0')" || { echo "FAIL: list-pkgs user uid" >&2; exit 1; }
 
 {
   printf '#!%s\n' "$SH_BIN"
@@ -1480,7 +1480,7 @@ EOF
 chmod +x "$TMP/bin/pm"
 
 pkgs_legacy="$(PATH="$TMP/bin:$PATH" ctrl list-pkgs)"
-printf '%s\n' "$pkgs_legacy" | grep -qxF "$(printf 'com.example.legacy\t0\t')" || { echo "FAIL: list-pkgs fallback" >&2; exit 1; }
+printf '%s\n' "$pkgs_legacy" | grep -qxF "$(printf 'com.example.legacy\t0\t\t0')" || { echo "FAIL: list-pkgs fallback" >&2; exit 1; }
 
 # 9. WebUI batch set-apps (stdin batch, positional batch, locked worker guard, invalid rejection)
 rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/state/user_keep.list"

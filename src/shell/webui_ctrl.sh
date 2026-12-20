@@ -9,8 +9,10 @@ RULES_FILE="$STATE_DIR/scope.rules"
 FULL_LIST="$STATE_DIR/user_full.list"
 STEALTH_LIST="$STATE_DIR/user_stealth.list"
 KEEP_LIST="$STATE_DIR/user_keep.list"
+GREEN_LIST="$STATE_DIR/user_green.list"
 DETECTORS_FILE="$STATE_DIR/detectors.list"
 MOD_DETECTORS="$MODDIR/detectors.list"
+MOD_GREEN="$MODDIR/user_green.list"
 RKPVB_TARGETS="${RKP_RKPVB_TARGETS:-/proc/rkpvb/targets}"
 RKPVB_ENABLE="${RKP_RKPVB_ENABLE:-/proc/rkpvb/enable}"
 RKPVB_STATUS="${RKP_RKPVB_STATUS:-/proc/rkpvb/status}"
@@ -1154,11 +1156,10 @@ green_vbstate=${green_vbstate}
   rkpvb_sync 2>/dev/null || true
 }
 
-# Push the green-vb_state target set to the rkpvb kernel feature: the preset
-# detectors (incl. Duck) plus the user's full/stealth scoped apps, resolved to
-# "uid package" lines in that priority order, capped at the kernel limit of 32
-# entries / 4096 bytes. No-op when the feature node is absent, so it is safe on
-# any kernel. The kernel accepts the whole list in one write at offset 0.
+# Push the green-vb_state target set to the rkpvb kernel feature from the
+# user_green.list whitelist, resolved to "uid package" lines and capped at the
+# kernel limit of 32 entries / 4096 bytes. No-op when the feature node is absent.
+# The kernel accepts the whole list in one write at offset 0.
 rkpvb_json_escape() {
   printf '%s' "$1" | run_awk '
     BEGIN { ORS = "" }
@@ -1595,16 +1596,12 @@ rkpvb_sync() {
     return 0
   fi
   ensure_state_dir || return 1
-  rkpvb_det="$MOD_DETECTORS"
-  [ -r "$rkpvb_det" ] || rkpvb_det="$DETECTORS_FILE"
   rkpvb_pkgs_list="${RKP_RKPVB_PACKAGES_LIST:-/data/system/packages.list}"
   rkpvb_de_root="${RKP_RKPVB_DE_ROOT:-/data/user_de/0}"
   rkpvb_data_root="${RKP_RKPVB_DATA_ROOT:-/data/data}"
   rkpvb_tgt_tmp="$STATE_DIR/.rkpvb.tgt.$$"
   rkpvb_out_tmp="$STATE_DIR/.rkpvb.out.$$"
-  # Union of preset detectors + full/stealth scoped apps, de-duplicated,
-  # detectors first so they win the 32-entry priority order.
-  { clean_list_file "$rkpvb_det"; clean_list_file "$FULL_LIST"; clean_list_file "$STEALTH_LIST"; } \
+  clean_list_file "$GREEN_LIST" \
     | run_awk 'NF && !seen[$0]++' > "$rkpvb_tgt_tmp" 2>/dev/null
   if [ ! -s "$rkpvb_tgt_tmp" ]; then
     rm -f "$rkpvb_tgt_tmp"
@@ -1707,6 +1704,8 @@ case "$cmd" in
     clean_list_file "$STEALTH_LIST"
     printf '===KEEP===\n'
     clean_list_file "$KEEP_LIST"
+    printf '===GREEN===\n'
+    clean_list_file "$GREEN_LIST"
     printf '===DETECTORS===\n'
     if [ -r "$MOD_DETECTORS" ]; then
       clean_list_file "$MOD_DETECTORS"
@@ -1840,11 +1839,19 @@ case "$cmd" in
         }
       '
     }
-    # Emit: <pkg>\t<is_system 1|0>\t<uid>
+    # Emit: <pkg>\t<is_system 1|0>\t<uid>\t<is_green 1|0>
+    green_flat=$(clean_list_file "$GREEN_LIST" | tr '\n' ' ')
     {
       emit_pm_group -s 1
       emit_pm_group -3 0
-    } | run_awk 'BEGIN { FS = "\t" } !seen[$1]++' | sort
+    } | run_awk -v green_str="$green_flat" '
+      BEGIN {
+        FS = "\t"
+        n = split(green_str, arr, / +/)
+        for (i = 1; i <= n; i++) if (arr[i] != "") g[arr[i]] = 1
+      }
+      !seen[$1]++ { print $0 "\t" (($1 in g) ? 1 : 0) }
+    ' | sort
     ;;
 
   set-app)
@@ -1881,6 +1888,18 @@ case "$cmd" in
         exit 2
         ;;
     esac
+    ;;
+
+  green-set)
+    pkg="${2:-}"
+    val="${3:-}"
+    is_valid_pkg "$pkg" || { echo "invalid package: $pkg" >&2; exit 2; }
+    case "$val" in
+      1) rewrite_list_without_pkg "$GREEN_LIST" "$pkg" "add" || exit 1 ;;
+      0) rewrite_list_without_pkg "$GREEN_LIST" "$pkg" "remove" || exit 1 ;;
+      *) echo "invalid flag: $val" >&2; exit 2 ;;
+    esac
+    echo "ok"
     ;;
 
   set-apps)
@@ -2385,15 +2404,15 @@ case "$cmd" in
     ;;
 
   *)
-    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log|rkpvb-sync|rkpvb-status|rkpvb-diag|rkpvb-load-lkm|rkpvb-unload-lkm|rkpvb-boot}" >&2
+    echo "usage: $0 {snapshot|list-pkgs|set-app|set-apps|green-set|set-conf|patch-conf|reset-conf|reset-lists|hot-apply|scan-apps|restart-app|restart-apps|keybox-info|revocation-check|sb-disable|sb-generate|sb-remove|sb-restore|read-log|clear-log|rkpvb-sync|rkpvb-status|rkpvb-diag|rkpvb-load-lkm|rkpvb-unload-lkm|rkpvb-boot}" >&2
     exit 2
     ;;
 esac
 
 rc=$?
-# Re-sync the rkpvb kernel target list after the scoped-app lists change
+# Re-sync the rkpvb kernel target list after the green whitelist changes
 # (no-op if the feature is absent); keep the command's own exit status.
 case "$cmd" in
-  set-app|set-apps|reset-lists) [ "$rc" -ne 0 ] || rkpvb_sync 2>/dev/null || true ;;
+  green-set) [ "$rc" -ne 0 ] || rkpvb_sync 2>/dev/null || true ;;
 esac
 exit "$rc"

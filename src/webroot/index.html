@@ -61,6 +61,7 @@
           <div id="filter-chips" class="chips-scroll" role="tablist">
             <button class="filter-chip active" data-filter="all" type="button"></button>
             <button class="filter-chip" data-filter="detector" type="button"></button>
+            <button class="filter-chip" data-filter="green" type="button"></button>
             <button class="filter-chip" data-filter="scope" type="button"></button>
             <button class="filter-chip" data-filter="custom" type="button"></button>
             <button class="filter-chip" data-filter="user" type="button"></button>
@@ -310,6 +311,14 @@
 
       <div id="sheet-scope-note" class="sheet-note"></div>
       <div id="sheet-detector-warn" class="warn-box hidden"></div>
+
+      <label id="sheet-green-row" class="switch-row sheet-green-row">
+        <div class="switch-label">
+          <strong id="sheet-green-title"></strong>
+          <span id="sheet-green-desc"></span>
+        </div>
+        <input id="sheet-green-toggle" type="checkbox">
+      </label>
 
       <div id="sheet-options" class="mode-options"></div>
 

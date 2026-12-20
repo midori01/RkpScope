@@ -1592,7 +1592,7 @@ EOF
   rm -f "$TMP/omk/keybox_strongbox.xml" "$TMP/state/keybox_strongbox.xml.bak"
 done
 
-# --- rkpvb-sync: push detectors + full/stealth scoped apps to /proc/rkpvb/targets ---
+# --- rkpvb-sync: push user_green.list whitelist to /proc/rkpvb/targets ---
 # uids come from the owner of each app's private data dir. Mock `stat -c %u`
 # with a pkg->uid map; pass every other stat invocation through to the real one.
 cat > "$TMP/bin/stat" <<STATEOF
@@ -1621,6 +1621,7 @@ com.example.userstealth 10202
 com.example.notarget 10300
 MAP
 
+printf 'com.eltavine.duckdetector\n' > "$TMP/state/user_green.list"
 printf 'com.example.userfull\n' > "$TMP/state/user_full.list"
 printf 'com.example.userstealth\n' > "$TMP/state/user_stealth.list"
 : > "$TMP/rkpvb_targets"
@@ -1633,11 +1634,27 @@ PATH="$TMP/bin:$PATH" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 
 grep -qxF "10101 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb missing Duck" >&2; exit 1; }
-grep -qxF "10102 com.byxiaorun.detector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb missing preset detector" >&2; exit 1; }
-grep -qxF "10201 com.example.userfull" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb missing full-scoped app" >&2; exit 1; }
-grep -qxF "10202 com.example.userstealth" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb missing stealth-scoped app" >&2; exit 1; }
+if grep -qF "com.byxiaorun.detector" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb included preset detector" >&2; exit 1; fi
+if grep -qF "com.example.userfull" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb included full-scoped app" >&2; exit 1; fi
+if grep -qF "com.example.userstealth" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb included stealth-scoped app" >&2; exit 1; fi
 if grep -qF "com.example.notarget" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb included a non-target app" >&2; exit 1; fi
 grep -qxF "1" "$TMP/rkpvb_enable" || { echo "FAIL: rkpvb enable not set" >&2; exit 1; }
+
+# green-set adds/removes packages from user_green.list and re-syncs
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
+  RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.example.userfull 1 >/dev/null
+grep -qxF "com.example.userfull" "$TMP/state/user_green.list" || { echo "FAIL: green-set 1 did not add" >&2; exit 1; }
+grep -qxF "10201 com.example.userfull" "$TMP/rkpvb_targets" || { echo "FAIL: green-set 1 did not sync" >&2; exit 1; }
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/rkpvb_pkgs_absent" \
+  RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.example.userfull 0 >/dev/null
+if grep -qF "com.example.userfull" "$TMP/state/user_green.list"; then echo "FAIL: green-set 0 did not remove" >&2; exit 1; fi
+if grep -qF "com.example.userfull" "$TMP/rkpvb_targets"; then echo "FAIL: green-set 0 did not sync" >&2; exit 1; fi
 
 # packages.list resolution (DE storage, available before FBE unlock even when stat fails)
 cat > "$TMP/rkpvb_pkgs.list" <<'PKGS'
@@ -1655,7 +1672,7 @@ PATH="$TMP/bin:$PATH" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 grep -qxF "10439 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb packages.list missing Duck" >&2; exit 1; }
-grep -qxF "10501 com.example.userfull" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb packages.list missing full-scoped app" >&2; exit 1; }
+if grep -qF "com.example.userfull" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb packages.list included non-whitelisted userfull" >&2; exit 1; fi
 if grep -qF "com.example.notarget" "$TMP/rkpvb_targets"; then echo "FAIL: rkpvb packages.list included non-target" >&2; exit 1; fi
 grep -qxF "1" "$TMP/rkpvb_enable" || { echo "FAIL: rkpvb packages.list enable not set" >&2; exit 1; }
 rm -f "$TMP/rkpvb_pkgs.list"
@@ -1748,12 +1765,13 @@ PATH="$TMP/bin:$PATH" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 grep -qxF "10101 com.eltavine.duckdetector" "$TMP/rkpvb_targets" || { echo "FAIL: rkpvb unresolved sync clobbered targets" >&2; exit 1; }
 
-# over the kernel limit: capped at 32 entries, preset detectors kept first
+# over the kernel limit: capped at 32 entries, whitelist order preserved
 printf 'com.eltavine.duckdetector 10101\n' > "$TMP/rkpvb_uidmap"
+printf 'com.eltavine.duckdetector\n' > "$TMP/state/user_green.list"
 : > "$TMP/state/user_full.list"
 i=1
 while [ "$i" -le 40 ]; do
-  printf 'com.example.cap%02d\n' "$i" >> "$TMP/state/user_full.list"
+  printf 'com.example.cap%02d\n' "$i" >> "$TMP/state/user_green.list"
   printf 'com.example.cap%02d %d\n' "$i" "$((11000 + i))" >> "$TMP/rkpvb_uidmap"
   i=$((i + 1))
 done
@@ -1764,8 +1782,8 @@ PATH="$TMP/bin:$PATH" \
   RKP_RKPVB_TARGETS="$TMP/rkpvb_targets" RKP_RKPVB_ENABLE="$TMP/rkpvb_enable" \
   sh "$TMP/mod/webui_ctrl.sh" rkpvb-sync
 [ "$(wc -l < "$TMP/rkpvb_targets")" -eq 32 ] || { echo "FAIL: rkpvb cap expected 32 lines" >&2; exit 1; }
-[ "$(head -n 1 "$TMP/rkpvb_targets")" = "10101 com.eltavine.duckdetector" ] || { echo "FAIL: rkpvb detectors not prioritized" >&2; exit 1; }
-rm -f "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/rkpvb_uidmap"
+[ "$(head -n 1 "$TMP/rkpvb_targets")" = "10101 com.eltavine.duckdetector" ] || { echo "FAIL: rkpvb whitelist order not preserved" >&2; exit 1; }
+rm -f "$TMP/state/user_green.list" "$TMP/state/user_full.list" "$TMP/state/user_stealth.list" "$TMP/rkpvb_uidmap"
 echo "PASS: rkpvb-limits"
 
 # --- rkpvb-diag read-only diagnostics ---

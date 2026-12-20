@@ -1055,6 +1055,10 @@ button, input {
   margin-bottom: 10px;
 }
 
+.sheet-green-row {
+  margin-bottom: 10px;
+}
+
 .warn-box {
   background: var(--errorContainer);
   color: var(--onErrorContainer);

@@ -12,6 +12,8 @@ STATE_FILE="$STATE_DIR/runtime.state"
 RULES_FILE="$STATE_DIR/scope.rules"
 DETECTORS_FILE="$STATE_DIR/detectors.list"
 MOD_DETECTORS="$MODDIR/detectors.list"
+GREEN_LIST="$STATE_DIR/user_green.list"
+MOD_GREEN="$MODDIR/user_green.list"
 REAL_OMK_FILE="$STATE_DIR/real_omk_mfr"
 OMK_DIR="/data/misc/keystore/omk"
 OMK_MOD_DIR="/data/adb/modules/oh_my_keymint"
@@ -189,6 +191,10 @@ ${gms_block}"
   if [ -r "$MOD_DETECTORS" ]; then
     det_body=$(cat "$MOD_DETECTORS" 2>/dev/null || true)
     [ -n "$det_body" ] && write_file_atomic "$DETECTORS_FILE" "${det_body}
+" 0644 || true
+  fi
+  if [ ! -f "$GREEN_LIST" ] && [ -r "$MOD_GREEN" ]; then
+    write_file_atomic "$GREEN_LIST" "$(cat "$MOD_GREEN")
 " 0644 || true
   fi
 }

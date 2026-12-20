@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+- Replaced the forced `rkpvb` green target union (`detectors.list` ∪ `user_full.list` ∪ `user_stealth.list`) with a user-controlled whitelist in `user_green.list`, fully decoupled from keybox scoping.
+- Added a per-app **Green RKP boot state** toggle in the WebUI app sheet and a **Green RKP** filter chip (backed by the new `green-set` command and per-package green flag in `list-pkgs`). The global **Green RKP boot state** switch remains as a master on/off control.
+- Fresh installs seed `user_green.list` once (only if absent) with `com.eltavine.duckdetector`, which can be removed or extended by the user without being overwritten on boot.
+
 ## 1.11.0
 
 - Added bundled **rkpvb LKM** support for stock GKI 5.10–6.18 kernels (`android12-5.10` through `android17-6.18-kg6`). Kernels without built-in `rkpvb` can now load the matching `.ko` directly from the WebUI, with persistent boot auto-load, a `boot_id`-based safe mode guard against incomplete boots, and an **Unload LKM** action that immediately disarms `rkpvb` and disables auto-load for subsequent reboots.

@@ -58,6 +58,7 @@
       searchPlaceholder: "Search app name, package, or UID...",
       filterAll: "All",
       filterDetector: "Detectors",
+      filterGreen: "Green RKP",
       filterScope: "Scope",
       filterCustom: "Custom",
       filterUser: "User",
@@ -232,6 +233,7 @@
       badgeKeepAuto: (rkp) => `Auto: Keep ${rkp || "keybox"}`,
       badgeInScope: "In Keystore Scope",
       badgeDetector: (rkp) => `Detector: Keep ${rkp || "keybox"}`,
+      badgeGreen: "Green RKP",
       badgeLocked: "Protected Worker",
       advancedLabel: "Advanced",
       modeDefaultTitle: "Auto (recommended)",
@@ -260,6 +262,8 @@
       inScopeNote: (prov) => `Detected inside ${prov || "Keystore"} target list (attestation uses RKP keybox).`,
       outScopeNote: "Outside Keystore target list (Keystore calls fall back to hardware System KeyMint).",
       toastSaved: "Updated rule. Force-stop app to apply.",
+      toastGreenOn: "Added to green RKP whitelist.",
+      toastGreenOff: "Removed from green RKP whitelist.",
       toastConfSaved: "Configuration saved and applied.",
       hotApplied: "Hot-apply completed.",
       toastScanned: "Pixel app scope rescanned.",
@@ -278,7 +282,7 @@
       confLabels: {
         sync_omk: ["Sync OMK config.toml", "Align [device].manufacturer with the active RKP keybox. Turning this off can make OMK's manufacturer differ from the keybox and break ID attestation."],
         spoof_vendor: ["Override vendor manufacturer", "Changes ro.product.vendor.manufacturer globally (keep off unless specifically needed)."],
-        green_vbstate: ["Green RKP boot state", "Rewrites the RKP verified-boot state to green for detector and spoofed apps. Requires kernel support (rkpvb); no effect on stock kernels."],
+        green_vbstate: ["Green RKP boot state", "Master switch for rewriting the RKP verified-boot state to green for apps in the green whitelist. Requires kernel support (rkpvb); no effect on stock kernels."],
         debug: ["Companion debug log", "Logs process names and policy decisions to /data/adb/rkp_scope/companion.log."],
       },
       rkpDiagTitle: "RKP Boot Status",
@@ -355,6 +359,8 @@
       rkpDiagBadgePendingUnload: "Reboot to unload",
       rkpDiagSwitchOnToast: "Green RKP boot state enabled",
       rkpDiagSwitchOffToast: "Green RKP boot state disabled",
+      greenSheetTitle: "Green RKP boot state",
+      greenSheetDesc: "Include this app in the rkpvb green whitelist (independent of keybox scoping). Restart the app after toggling.",
       kvLabels: {
         stock_mfr: "Captured Stock Mfr",
         stock_attest: "Stock Attest Mfr",
@@ -378,6 +384,7 @@
       searchPlaceholder: "アプリ名・パッケージ名・UIDで検索...",
       filterAll: "すべて",
       filterDetector: "検出",
+      filterGreen: "Green RKP",
       filterScope: "スコープ",
       filterCustom: "カスタム",
       filterUser: "ユーザー",
@@ -552,6 +559,7 @@
       badgeKeepAuto: (rkp) => `自動: ${rkp || "keybox"} 維持`,
       badgeInScope: "Keystore スコープ対象",
       badgeDetector: (rkp) => `検出: ${rkp || "keybox"} 維持`,
+      badgeGreen: "Green RKP",
       badgeLocked: "保護対象プロセス",
       advancedLabel: "詳細",
       modeDefaultTitle: "自動（推奨）",
@@ -580,6 +588,8 @@
       inScopeNote: (prov) => `${prov || "Keystore"} の対象リストに含まれています（RKP keybox 側で処理）。`,
       outScopeNote: "Keystore 対象外です（実機ハードウェアの System KeyMint にフォールバックします）。",
       toastSaved: "設定を保存しました。アプリを再起動すると反映されます。",
+      toastGreenOn: "Green RKP ホワイトリストに追加しました。",
+      toastGreenOff: "Green RKP ホワイトリストから削除しました。",
       toastConfSaved: "設定を保存して適用しました。",
       hotApplied: "即時適用が完了しました。",
       toastScanned: "Pixel スコープを再スキャンしました。",
@@ -598,7 +608,7 @@
       confLabels: {
         sync_omk: ["OMK config.toml を自動同期", "[device].manufacturer を RKP keybox に一致させます。オフにすると OMK のメーカー名が keybox と食い違い、ID 証明に失敗する原因になります。"],
         spoof_vendor: ["vendor メーカーを上書き", "システム全体で ro.product.vendor.manufacturer を変更します（通常はオフ推奨）。"],
-        green_vbstate: ["RKP ブート状態を green 化", "検知系アプリと偽装対象アプリ向けに RKP の verified-boot state を green に書き換えます。カーネル側の対応（rkpvb）が必要で、非対応カーネルでは無効です。"],
+        green_vbstate: ["RKP ブート状態を green 化", "green ホワイトリストのアプリ向けに RKP の verified-boot state を green に書き換えるマスタースイッチです。カーネル側の対応（rkpvb）が必要で、非対応カーネルでは無効です。"],
         debug: ["デバッグログ記録", "プロセス名と判定結果を /data/adb/rkp_scope/companion.log に記録します。"],
       },
       rkpDiagTitle: "RKP ブート状態",
@@ -675,6 +685,8 @@
       rkpDiagBadgePendingUnload: "再起動で解除",
       rkpDiagSwitchOnToast: "RKP ブート状態の green 化を有効にしました",
       rkpDiagSwitchOffToast: "RKP ブート状態の green 化を無効にしました",
+      greenSheetTitle: "RKP ブート状態を green 化",
+      greenSheetDesc: "このアプリを rkpvb の green ホワイトリストに含めます（keybox スコープとは独立）。切り替え後はアプリを再起動してください。",
       kvLabels: {
         stock_mfr: "純正メーカー",
         stock_attest: "純正 Attest 値",
@@ -773,6 +785,7 @@
       fullSet: new Set(),
       stealthSet: new Set(),
       keepSet: new Set(),
+      greenSet: new Set(),
       detectorsSet: new Set(DEFAULT_DETECTOR_PACKAGES),
       statusLog: "",
     },
@@ -986,6 +999,7 @@
       fullSet: new Set((sec.FULL || []).map((s) => s.trim()).filter(Boolean)),
       stealthSet: new Set((sec.STEALTH || []).map((s) => s.trim()).filter(Boolean)),
       keepSet: new Set((sec.KEEP || []).map((s) => s.trim()).filter(Boolean)),
+      greenSet: new Set((sec.GREEN || []).map((s) => s.trim()).filter(Boolean)),
       detectorsSet: new Set(detectorsList.length > 0 ? detectorsList : DEFAULT_DETECTOR_PACKAGES),
       statusLog: (sec.STATUS_LOG || []).join("\n").trim(),
     };
@@ -1109,10 +1123,17 @@
     const out = [];
     for (const ln of raw.split(/\r?\n/)) {
       if (!ln.trim()) continue;
-      const [pkg, sysFlag, uidRaw] = ln.split("\t");
+      const [pkg, sysFlag, uidRaw, greenFlag] = ln.split("\t");
       const uidNum = uidRaw && /^\d+$/.test(uidRaw.trim()) ? Number(uidRaw.trim()) : null;
       if (pkg) {
-        out.push({ packageName: pkg.trim(), appLabel: pkg.trim(), isSystem: sysFlag === "1", uid: uidNum });
+        const trimmed = pkg.trim();
+        out.push({
+          packageName: trimmed,
+          appLabel: trimmed,
+          isSystem: sysFlag === "1",
+          uid: uidNum,
+          isGreen: greenFlag === "1",
+        });
       }
     }
     return out;
@@ -1130,6 +1151,7 @@
     const isPixel = s.pixelRules.has(pkg);
     const isGms = s.gmsRules.has(pkg);
     const isDetector = s.detectorsSet.has(pkg);
+    const isGreen = s.greenSet.has(pkg) || Boolean(pkgObj.isGreen);
     const isLocked = LOCKED_PROCESSES.has(pkg);
     const isRootMgr = ROOT_MANAGERS.has(pkg);
 
@@ -1140,7 +1162,7 @@
     else if (!pkgObj.isSystem) priority = 2;
     else if (isGms || isPixel) priority = 2.5;
 
-    return { customMode, inScope, isPixel, isGms, isDetector, isLocked, isRootMgr, priority };
+    return { customMode, inScope, isPixel, isGms, isDetector, isGreen, isLocked, isRootMgr, priority };
   }
 
   function renderHeaderAndHero() {
@@ -1183,11 +1205,12 @@
 
   function renderFilterChips() {
     const strings = t();
-    const counts = { all: 0, detector: 0, scope: 0, custom: 0, user: 0, pixel: 0, system: 0 };
+    const counts = { all: 0, detector: 0, green: 0, scope: 0, custom: 0, user: 0, pixel: 0, system: 0 };
     for (const pkgObj of state.packages) {
       const info = classifyApp(pkgObj);
       counts.all++;
       if (info.isDetector) counts.detector++;
+      if (info.isGreen) counts.green++;
       if (info.inScope) counts.scope++;
       if (info.customMode !== "default") counts.custom++;
       if (pkgObj.isSystem) counts.system++;
@@ -1197,6 +1220,7 @@
     const labels = {
       all: `${strings.filterAll} (${counts.all})`,
       detector: `${strings.filterDetector} (${counts.detector})`,
+      green: `${strings.filterGreen} (${counts.green})`,
       scope: `${strings.filterScope} (${counts.scope})`,
       custom: `${strings.filterCustom} (${counts.custom})`,
       user: `${strings.filterUser} (${counts.user})`,
@@ -1243,6 +1267,7 @@
     for (const pkgObj of state.packages) {
       const info = classifyApp(pkgObj);
       if (state.filter === "detector" && !info.isDetector) continue;
+      if (state.filter === "green" && !info.isGreen) continue;
       if (state.filter === "scope" && !info.inScope) continue;
       if (state.filter === "custom" && info.customMode === "default") continue;
       if (state.filter === "user" && pkgObj.isSystem) continue;
@@ -1480,6 +1505,7 @@
       }
 
       if (info.inScope) addBadge(strings.badgeInScope, "pill-tonal");
+      if (info.isGreen) addBadge(strings.badgeGreen, "pill-ok");
 
       body.append(title, pkgLine, badges);
       card.appendChild(body);
@@ -1594,6 +1620,10 @@
     document.querySelectorAll("#sheet-options .mode-opt").forEach((btn) => {
       btn.disabled = busy || (activeLocked && btn.dataset.mode !== "default");
     });
+    const sheetGreenToggle = document.getElementById("sheet-green-toggle");
+    if (sheetGreenToggle) {
+      sheetGreenToggle.disabled = busy || !activePkg;
+    }
     document.getElementById("sheet-restart-btn").disabled = busy || activeRestartHidden;
     renderRkpDiagCard();
     renderBatchControls();
@@ -2194,6 +2224,14 @@
     warnEl.textContent = strings.warnDetector;
     warnEl.classList.toggle("hidden", !riskyRestore || info.isLocked);
 
+    document.getElementById("sheet-green-title").textContent = strings.greenSheetTitle;
+    document.getElementById("sheet-green-desc").textContent = strings.greenSheetDesc;
+    const greenToggle = document.getElementById("sheet-green-toggle");
+    greenToggle.defaultChecked = info.isGreen;
+    greenToggle.checked = info.isGreen;
+    greenToggle.disabled = state.mutating;
+    greenToggle.onchange = () => togglePackageGreen(pkgObj, greenToggle.checked);
+
     const opts = document.getElementById("sheet-options");
     opts.textContent = "";
 
@@ -2272,6 +2310,30 @@
   function closeSheet() {
     state.activePkg = null;
     document.getElementById("sheet-backdrop").classList.add("hidden");
+  }
+
+  async function togglePackageGreen(pkgObj, next) {
+    if (state.mutating) return;
+    const strings = t();
+    const pkg = pkgObj.packageName;
+    state.mutating = true;
+    syncMutatingState();
+    try {
+      if (window.ksu) {
+        await execRoot(ctrlCmd(["green-set", pkg, next ? "1" : "0"]));
+      }
+      if (next) state.snapshot.greenSet.add(pkg);
+      else state.snapshot.greenSet.delete(pkg);
+      pkgObj.isGreen = next;
+      renderAll();
+      showToast(next ? strings.toastGreenOn : strings.toastGreenOff);
+    } catch (err) {
+      showToast(strings.toastError(err.message));
+    } finally {
+      state.mutating = false;
+      syncMutatingState();
+      if (state.activePkg) openSheet(state.activePkg);
+    }
   }
 
   async function selectPackageMode(pkg, mode, confirmMsg) {
