@@ -172,8 +172,10 @@ EOF
 $vintf_list
 EOF
 
-  # Also hide sibling SKU VINTF manifests (e.g. manifest_yupik.xml / manifest_shima.xml)
-  # and dedicated *strongbox* HAL binaries/init rc files via overlay/whiteout (+ sus_path).
+  # Also filter sibling SKU VINTF manifests (e.g. manifest_yupik.xml / manifest_shima.xml)
+  # into the XML overlay. Keep overlay/whiteout strictly within etc/permissions and
+  # etc/vintf (never mount over bin/hw or etc/init); hide dedicated *strongbox* HAL
+  # binaries and init .rc files via ksu_susfs add_sus_path when SUSFS is available.
   extra_sus=""
   for vf in /vendor/etc/vintf/manifest_*.xml /odm/etc/vintf/manifest_*.xml; do
     [ -f "$vf" ] && [ -r "$vf" ] || continue
@@ -193,10 +195,8 @@ $vf
   done
   for sp in /vendor/bin/hw/*strongbox* /vendor/etc/init/*strongbox*.rc /vendor/etc/init/hw/*strongbox*.rc /odm/bin/hw/*strongbox* /odm/etc/init/*strongbox*.rc; do
     [ -e "$sp" ] || continue
-    if mkdir -p "$MODDIR/system${sp%/*}" && ensure_whiteout "$MODDIR/system$sp"; then
-      extra_sus="${extra_sus}${sp}
+    extra_sus="${extra_sus}${sp}
 "
-    fi
   done
 
   chown 0:0 "$MODDIR/system" 2>/dev/null || true
@@ -205,7 +205,7 @@ $vf
 
   find "$MODDIR/system" -mindepth 1 -type d | while IFS= read -r d; do
     case "$d" in
-      "$MODDIR/system/vendor"|"$MODDIR/system/vendor/etc"|"$MODDIR/system/vendor/bin"|"$MODDIR/system/vendor/bin/hw"|"$MODDIR/system/odm"|"$MODDIR/system/odm/bin"|"$MODDIR/system/odm/bin/hw")
+      "$MODDIR/system/vendor"|"$MODDIR/system/vendor/etc"|"$MODDIR/system/odm")
         context=vendor_file ;;
       *) context=vendor_configs_file ;;
     esac

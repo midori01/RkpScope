@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.3
+
+- Fixed `v1.13.2` triggering the StrongBox anti-bootloop rollback on HIDL devices (such as Samsung SM8350): removed overlay/whiteout creation under `bin/hw` and `etc/init` so the module overlay stays strictly within `etc/permissions` and `etc/vintf` XML files (matching AIDL), while keeping sibling SKU VINTF manifest filtering and hiding `*strongbox*` HAL binaries and init `.rc` files safely via `ksu_susfs add_sus_path`.
+
 ## 1.13.2
 
 - Fixed **StrongBox feature masked** detection on HIDL/KeyMint devices (such as Samsung SM8350) when StrongBox is disabled: `strongbox_off.sh` now also filters sibling SKU VINTF manifests (`/vendor/etc/vintf/manifest_*.xml`) and masks dedicated `*strongbox*` HAL binaries and init `.rc` files via both overlay/whiteout (works without SUSFS) and `ksu_susfs add_sus_path` (when SUSFS is available).
