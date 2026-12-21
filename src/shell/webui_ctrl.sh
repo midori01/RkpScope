@@ -87,6 +87,52 @@ is_valid_pkg() {
   return 0
 }
 
+rewrite_green_list() {
+  src="$1"
+  target="$2"
+  mode="$3"
+  ensure_state_dir || return 1
+
+  kept=""
+  if [ -r "$src" ]; then
+    kept=$(run_awk -v t="$target" '
+      {
+        raw = $0
+        gsub(/\r/, "", raw)
+        trimmed = raw
+        sub(/^[ \t]+/, "", trimmed)
+        sub(/[ \t]+$/, "", trimmed)
+        if (trimmed == "") next
+        if (substr(trimmed, 1, 1) == "#") {
+          print raw
+          next
+        }
+        split(trimmed, fields, /[ \t]+/)
+        if (fields[1] == t) next
+        print raw
+      }
+    ' "$src") || return 1
+  fi
+
+  out=""
+  if [ -n "$kept" ]; then
+    out="${kept}
+"
+  fi
+  case "$mode" in
+    octet) out="${out}${target}
+" ;;
+    der) out="${out}${target} der
+" ;;
+  esac
+
+  if [ -z "$out" ]; then
+    rm -f "$src"
+  else
+    write_file_atomic "$src" "$out" 0644
+  fi
+}
+
 clean_list_file() {
   src="$1"
   [ -r "$src" ] || return 0
@@ -1601,8 +1647,15 @@ rkpvb_sync() {
   rkpvb_data_root="${RKP_RKPVB_DATA_ROOT:-/data/data}"
   rkpvb_tgt_tmp="$STATE_DIR/.rkpvb.tgt.$$"
   rkpvb_out_tmp="$STATE_DIR/.rkpvb.out.$$"
+  rkpvb_fb_tmp="$STATE_DIR/.rkpvb.fb.$$"
   clean_list_file "$GREEN_LIST" \
-    | run_awk 'NF && !seen[$0]++' > "$rkpvb_tgt_tmp" 2>/dev/null
+    | run_awk '
+      NF {
+        pkg = $1
+        mode = ($2 == "der") ? "der" : "octet"
+        if (!seen[pkg]++) print pkg " " mode
+      }
+    ' > "$rkpvb_tgt_tmp" 2>/dev/null
   if [ ! -s "$rkpvb_tgt_tmp" ]; then
     rm -f "$rkpvb_tgt_tmp"
     printf '\n' > "$RKPVB_TARGETS" 2>/dev/null
@@ -1617,6 +1670,7 @@ rkpvb_sync() {
   : > "$rkpvb_out_tmp"
   rkpvb_cnt=0
   rkpvb_bytes=0
+  rkpvb_has_der=0
   if [ -r "$rkpvb_pkgs_list" ] && [ -s "$rkpvb_pkgs_list" ]; then
     run_awk '
       NR == FNR {
@@ -1626,8 +1680,10 @@ rkpvb_sync() {
       }
       {
         gsub(/\r/, "")
-        if ($0 != "" && ($0 in uid) && !seen[$0]++) {
-          ln = uid[$0] " " $0
+        pkg = $1
+        mode = ($2 == "der") ? "der" : "octet"
+        if (pkg != "" && (pkg in uid) && !seen[pkg]++) {
+          ln = uid[pkg] " " pkg (mode == "der" ? " der" : "")
           if (b + length(ln) + 1 > 4096) exit
           print ln
           b += length(ln) + 1
@@ -1641,7 +1697,7 @@ rkpvb_sync() {
   fi
   if [ "$rkpvb_cnt" -eq 0 ]; then
     : > "$rkpvb_out_tmp"
-    while IFS= read -r rkpvb_pkg || [ -n "$rkpvb_pkg" ]; do
+    while IFS=' ' read -r rkpvb_pkg rkpvb_mode || [ -n "$rkpvb_pkg" ]; do
       [ -n "$rkpvb_pkg" ] || continue
       rkpvb_uid=$(stat -c %u "$rkpvb_de_root/$rkpvb_pkg" 2>/dev/null | tr -d '\r')
       case "$rkpvb_uid" in
@@ -1650,7 +1706,11 @@ rkpvb_sync() {
           ;;
       esac
       case "$rkpvb_uid" in ''|*[!0-9]*) continue ;; esac
-      rkpvb_line="$rkpvb_uid $rkpvb_pkg"
+      if [ "$rkpvb_mode" = "der" ]; then
+        rkpvb_line="$rkpvb_uid $rkpvb_pkg der"
+      else
+        rkpvb_line="$rkpvb_uid $rkpvb_pkg"
+      fi
       rkpvb_nb=$(( ${#rkpvb_line} + 1 ))
       [ $(( rkpvb_bytes + rkpvb_nb )) -le 4096 ] || break
       printf '%s\n' "$rkpvb_line" >> "$rkpvb_out_tmp"
@@ -1663,13 +1723,25 @@ rkpvb_sync() {
   if [ "$rkpvb_cnt" -eq 0 ]; then
     # Scoped apps are listed but none resolved to a uid (e.g. data dirs not
     # ready yet during early boot); keep whatever is already programmed.
-    rm -f "$rkpvb_out_tmp"
+    rm -f "$rkpvb_out_tmp" "$rkpvb_fb_tmp"
     [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
     return 0
   fi
+  if run_awk '$3 == "der" { found=1 } END { exit found ? 0 : 1 }' "$rkpvb_out_tmp" 2>/dev/null; then
+    rkpvb_has_der=1
+  fi
   dd if="$rkpvb_out_tmp" of="$RKPVB_TARGETS" bs=4096 count=1 2>/dev/null
   rkpvb_rc=$?
-  rm -f "$rkpvb_out_tmp"
+  if [ "$rkpvb_rc" -ne 0 ] && [ "$rkpvb_has_der" -eq 1 ]; then
+    # Fallback for older rkpvb kernels that accept only "uid package".
+    run_awk 'NF >= 2 { print $1 " " $2 }' "$rkpvb_out_tmp" > "$rkpvb_fb_tmp" 2>/dev/null
+    dd if="$rkpvb_fb_tmp" of="$RKPVB_TARGETS" bs=4096 count=1 2>/dev/null
+    rkpvb_rc=$?
+    if [ "$rkpvb_rc" -eq 0 ]; then
+      printf '[rkpvb] kernel rejected der targets; fell back to octet-only\n' >> "$STATUS_LOG" 2>/dev/null || true
+    fi
+  fi
+  rm -f "$rkpvb_out_tmp" "$rkpvb_fb_tmp"
   [ "$rkpvb_rc" -eq 0 ] || return 1
   [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
   printf '[rkpvb] synced %s target(s)\n' "$rkpvb_cnt" >> "$STATUS_LOG" 2>/dev/null || true
@@ -1840,7 +1912,7 @@ case "$cmd" in
       '
     }
     # Emit: <pkg>\t<is_system 1|0>\t<uid>\t<is_green 1|0>
-    green_flat=$(clean_list_file "$GREEN_LIST" | tr '\n' ' ')
+    green_flat=$(clean_list_file "$GREEN_LIST" | run_awk 'NF { print $1 }' | tr '\n' ' ')
     {
       emit_pm_group -s 1
       emit_pm_group -3 0
@@ -1895,8 +1967,9 @@ case "$cmd" in
     val="${3:-}"
     is_valid_pkg "$pkg" || { echo "invalid package: $pkg" >&2; exit 2; }
     case "$val" in
-      1) rewrite_list_without_pkg "$GREEN_LIST" "$pkg" "add" || exit 1 ;;
-      0) rewrite_list_without_pkg "$GREEN_LIST" "$pkg" "remove" || exit 1 ;;
+      1|octet) rewrite_green_list "$GREEN_LIST" "$pkg" "octet" || exit 1 ;;
+      der) rewrite_green_list "$GREEN_LIST" "$pkg" "der" || exit 1 ;;
+      0|off) rewrite_green_list "$GREEN_LIST" "$pkg" "remove" || exit 1 ;;
       *) echo "invalid flag: $val" >&2; exit 2 ;;
     esac
     echo "ok"

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0
+
+- Added per-app **Green RKP** rewrite mode selection (`Octet` vs `DER`) in `user_green.list`, `webui_ctrl.sh green-set <pkg> <0|1|octet|der>`, `rkpvb_sync`, and the WebUI app sheet (segmented control + `Green RKP · DER` badge, with EN/JA localization).
+- **Octet (Default)** rewrites only `getExtensionValue()` reads (safe for Duck Detector and Keystore `Domain.GRANT` isolated-domain checks); **DER (getEncoded)** passes the `der` target flag to `rkpvb` for equal-length DER normalization and verification consistency on `getEncoded()` consumers. Older `rkpvb` kernels that reject 3-column target lines automatically fall back to octet-only.
+- Updated the fresh-install `user_green.list` preset to `com.eltavine.duckdetector` (octet) and `com.chunqiunativecheck der` (DER); existing user lists are preserved untouched.
+
 ## 1.12.0
 
 - Replaced the forced `rkpvb` green target union (`detectors.list` ∪ `user_full.list` ∪ `user_stealth.list`) with a user-controlled whitelist in `user_green.list`, fully decoupled from keybox scoping.

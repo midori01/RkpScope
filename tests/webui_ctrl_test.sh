@@ -2038,4 +2038,56 @@ PATH="$TMP/bin:$PATH" \
 rm -f "$TMP/state/rkpvb_lkm_safe" "$TMP/state/rkpvb_lkm_autoload" "$TMP/state/.rkpvb_lkm_booting"
 echo "PASS: rkpvb-load-lkm"
 
+# Per-app Green RKP mode (octet / der / 0) and mixed rkpvb-sync output
+rm -f "$TMP/state/user_green.list"
+cat > "$TMP/green_mode_pkgs.list" <<'EOF'
+com.eltavine.duckdetector 10439 0 /data/user/0/com.eltavine.duckdetector default:targetSdkVersion=35 none 0 1
+com.chunqiunativecheck 10566 0 /data/user/0/com.chunqiunativecheck default:targetSdkVersion=35 none 0 1
+EOF
+: > "$TMP/lkm_proc/targets"
+printf '1\n' > "$TMP/lkm_proc/enable"
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/green_mode_pkgs.list" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.eltavine.duckdetector octet >/dev/null
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/green_mode_pkgs.list" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.chunqiunativecheck der >/dev/null
+grep -qxF "com.eltavine.duckdetector" "$TMP/state/user_green.list" || { echo "FAIL: green-set octet missing" >&2; exit 1; }
+grep -qxF "com.chunqiunativecheck der" "$TMP/state/user_green.list" || { echo "FAIL: green-set der missing" >&2; exit 1; }
+grep -qxF "10439 com.eltavine.duckdetector" "$TMP/lkm_proc/targets" || { echo "FAIL: rkpvb-sync missing octet target" >&2; exit 1; }
+grep -qxF "10566 com.chunqiunativecheck der" "$TMP/lkm_proc/targets" || { echo "FAIL: rkpvb-sync missing der target" >&2; exit 1; }
+# Switching der -> octet replaces in place without duplicates
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/green_mode_pkgs.list" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.chunqiunativecheck octet >/dev/null
+[ "$(grep -c 'com.chunqiunativecheck' "$TMP/state/user_green.list")" -eq 1 ] || { echo "FAIL: duplicate chunqiu entry" >&2; exit 1; }
+grep -qxF "com.chunqiunativecheck" "$TMP/state/user_green.list" || { echo "FAIL: chunqiu not switched to octet" >&2; exit 1; }
+grep -qxF "10566 com.chunqiunativecheck" "$TMP/lkm_proc/targets" || { echo "FAIL: rkpvb-sync did not clear der suffix" >&2; exit 1; }
+# Switching back to der and removing with 0
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/green_mode_pkgs.list" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.chunqiunativecheck der >/dev/null
+snap_green="$(ctrl snapshot | snap_section GREEN)"
+printf '%s\n' "$snap_green" | grep -qxF "com.chunqiunativecheck der" || { echo "FAIL: snapshot GREEN missing der" >&2; exit 1; }
+PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_TARGETS="$TMP/lkm_proc/targets" \
+  RKP_RKPVB_ENABLE="$TMP/lkm_proc/enable" \
+  RKP_RKPVB_PACKAGES_LIST="$TMP/green_mode_pkgs.list" \
+  sh "$TMP/mod/webui_ctrl.sh" green-set com.chunqiunativecheck 0 >/dev/null
+! grep -q 'com.chunqiunativecheck' "$TMP/state/user_green.list" || { echo "FAIL: green-set 0 did not remove der entry" >&2; exit 1; }
+echo "PASS: per-app green modes"
+
 echo "PASS: webui_ctrl_test"

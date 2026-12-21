@@ -1059,6 +1059,50 @@ button, input {
   margin-bottom: 10px;
 }
 
+.green-mode-box {
+  margin: -2px 0 12px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--surfaceContainerLow);
+  border: 1px solid var(--outlineVariant);
+}
+
+.green-mode-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.green-mode-btn {
+  border: 1px solid var(--outlineVariant);
+  background: var(--surface);
+  color: var(--onSurfaceVariant);
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.green-mode-btn.active {
+  background: var(--primaryContainer);
+  color: var(--onPrimaryContainer);
+  border-color: var(--primary);
+}
+
+.green-mode-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.green-mode-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--onSurfaceVariant);
+}
+
 .warn-box {
   background: var(--errorContainer);
   color: var(--onErrorContainer);

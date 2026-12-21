@@ -234,6 +234,7 @@
       badgeInScope: "In Keystore Scope",
       badgeDetector: (rkp) => `Detector: Keep ${rkp || "keybox"}`,
       badgeGreen: "Green RKP",
+      badgeGreenDer: "Green RKP · DER",
       badgeLocked: "Protected Worker",
       advancedLabel: "Advanced",
       modeDefaultTitle: "Auto (recommended)",
@@ -264,6 +265,8 @@
       toastSaved: "Updated rule. Force-stop app to apply.",
       toastGreenOn: "Added to green RKP whitelist.",
       toastGreenOff: "Removed from green RKP whitelist.",
+      toastGreenModeOctet: "Green RKP mode set to Octet. Restart app to apply.",
+      toastGreenModeDer: "Green RKP mode set to DER. Restart app to apply.",
       toastConfSaved: "Configuration saved and applied.",
       hotApplied: "Hot-apply completed.",
       toastScanned: "Pixel app scope rescanned.",
@@ -361,6 +364,11 @@
       rkpDiagSwitchOffToast: "Green RKP boot state disabled",
       greenSheetTitle: "Green RKP boot state",
       greenSheetDesc: "Include this app in the rkpvb green whitelist (independent of keybox scoping). Restart the app after toggling.",
+      greenModeOctet: "Octet (Default)",
+      greenModeDer: "DER (getEncoded)",
+      greenModeHintOctet: "Octet: rewrites extension reads only (safe for Duck Detector / GRANT checks).",
+      greenModeHintDer: "DER: rewrites full certificate DER and verification consistency (for getEncoded() consumers).",
+      greenModeHintBrpLow: "DER mode requires at least 5 hardware breakpoint slots (brps >= 5).",
       kvLabels: {
         stock_mfr: "Captured Stock Mfr",
         stock_attest: "Stock Attest Mfr",
@@ -560,6 +568,7 @@
       badgeInScope: "Keystore スコープ対象",
       badgeDetector: (rkp) => `検出: ${rkp || "keybox"} 維持`,
       badgeGreen: "Green RKP",
+      badgeGreenDer: "Green RKP · DER",
       badgeLocked: "保護対象プロセス",
       advancedLabel: "詳細",
       modeDefaultTitle: "自動（推奨）",
@@ -590,6 +599,8 @@
       toastSaved: "設定を保存しました。アプリを再起動すると反映されます。",
       toastGreenOn: "Green RKP ホワイトリストに追加しました。",
       toastGreenOff: "Green RKP ホワイトリストから削除しました。",
+      toastGreenModeOctet: "Green RKP モードを Octet に設定しました。アプリを再起動してください。",
+      toastGreenModeDer: "Green RKP モードを DER に設定しました。アプリを再起動してください。",
       toastConfSaved: "設定を保存して適用しました。",
       hotApplied: "即時適用が完了しました。",
       toastScanned: "Pixel スコープを再スキャンしました。",
@@ -687,6 +698,11 @@
       rkpDiagSwitchOffToast: "RKP ブート状態の green 化を無効にしました",
       greenSheetTitle: "RKP ブート状態を green 化",
       greenSheetDesc: "このアプリを rkpvb の green ホワイトリストに含めます（keybox スコープとは独立）。切り替え後はアプリを再起動してください。",
+      greenModeOctet: "Octet（標準）",
+      greenModeDer: "DER（getEncoded）",
+      greenModeHintOctet: "Octet: 拡張値の読み取りのみ書き換えます（Duck Detector / GRANT 検証に安全）。",
+      greenModeHintDer: "DER: 証明書全体の DER と署名検証の一貫性を書き換えます（getEncoded() 参照アプリ向け）。",
+      greenModeHintBrpLow: "DER モードにはハードウェアブレークポイント 5 スロット以上（brps >= 5）が必要です。",
       kvLabels: {
         stock_mfr: "純正メーカー",
         stock_attest: "純正 Attest 値",
@@ -785,7 +801,7 @@
       fullSet: new Set(),
       stealthSet: new Set(),
       keepSet: new Set(),
-      greenSet: new Set(),
+      greenMap: new Map(),
       detectorsSet: new Set(DEFAULT_DETECTOR_PACKAGES),
       statusLog: "",
     },
@@ -999,7 +1015,18 @@
       fullSet: new Set((sec.FULL || []).map((s) => s.trim()).filter(Boolean)),
       stealthSet: new Set((sec.STEALTH || []).map((s) => s.trim()).filter(Boolean)),
       keepSet: new Set((sec.KEEP || []).map((s) => s.trim()).filter(Boolean)),
-      greenSet: new Set((sec.GREEN || []).map((s) => s.trim()).filter(Boolean)),
+      greenMap: (() => {
+        const m = new Map();
+        for (const raw of sec.GREEN || []) {
+          const trimmed = raw.trim();
+          if (!trimmed || trimmed.startsWith("#")) continue;
+          const parts = trimmed.split(/\s+/);
+          const p = parts[0];
+          if (!p || m.has(p)) continue;
+          m.set(p, parts[1] === "der" ? "der" : "octet");
+        }
+        return m;
+      })(),
       detectorsSet: new Set(detectorsList.length > 0 ? detectorsList : DEFAULT_DETECTOR_PACKAGES),
       statusLog: (sec.STATUS_LOG || []).join("\n").trim(),
     };
@@ -1151,7 +1178,8 @@
     const isPixel = s.pixelRules.has(pkg);
     const isGms = s.gmsRules.has(pkg);
     const isDetector = s.detectorsSet.has(pkg);
-    const isGreen = s.greenSet.has(pkg) || Boolean(pkgObj.isGreen);
+    const isGreen = s.greenMap.has(pkg) || Boolean(pkgObj.isGreen);
+    const greenMode = s.greenMap.get(pkg) || "octet";
     const isLocked = LOCKED_PROCESSES.has(pkg);
     const isRootMgr = ROOT_MANAGERS.has(pkg);
 
@@ -1162,7 +1190,7 @@
     else if (!pkgObj.isSystem) priority = 2;
     else if (isGms || isPixel) priority = 2.5;
 
-    return { customMode, inScope, isPixel, isGms, isDetector, isGreen, isLocked, isRootMgr, priority };
+    return { customMode, inScope, isPixel, isGms, isDetector, isGreen, greenMode, isLocked, isRootMgr, priority };
   }
 
   function renderHeaderAndHero() {
@@ -1505,7 +1533,7 @@
       }
 
       if (info.inScope) addBadge(strings.badgeInScope, "pill-tonal");
-      if (info.isGreen) addBadge(strings.badgeGreen, "pill-ok");
+      if (info.isGreen) addBadge(info.greenMode === "der" ? strings.badgeGreenDer : strings.badgeGreen, "pill-ok");
 
       body.append(title, pkgLine, badges);
       card.appendChild(body);
@@ -1624,6 +1652,12 @@
     if (sheetGreenToggle) {
       sheetGreenToggle.disabled = busy || !activePkg;
     }
+    const brps = state.rkpDiag && state.rkpDiag.counters ? state.rkpDiag.counters.brps : null;
+    const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
+    const sheetGreenOctet = document.getElementById("sheet-green-mode-octet");
+    const sheetGreenDer = document.getElementById("sheet-green-mode-der");
+    if (sheetGreenOctet) sheetGreenOctet.disabled = busy || !activePkg;
+    if (sheetGreenDer) sheetGreenDer.disabled = busy || !activePkg || derBlocked;
     document.getElementById("sheet-restart-btn").disabled = busy || activeRestartHidden;
     renderRkpDiagCard();
     renderBatchControls();
@@ -2232,6 +2266,31 @@
     greenToggle.disabled = state.mutating;
     greenToggle.onchange = () => togglePackageGreen(pkgObj, greenToggle.checked);
 
+    const modeBox = document.getElementById("sheet-green-mode-box");
+    const btnOctet = document.getElementById("sheet-green-mode-octet");
+    const btnDer = document.getElementById("sheet-green-mode-der");
+    const modeHint = document.getElementById("sheet-green-mode-hint");
+    if (modeBox && btnOctet && btnDer && modeHint) {
+      const brps = state.rkpDiag && state.rkpDiag.counters ? state.rkpDiag.counters.brps : null;
+      const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
+      modeBox.classList.toggle("hidden", !info.isGreen);
+      btnOctet.textContent = strings.greenModeOctet;
+      btnDer.textContent = strings.greenModeDer;
+      btnOctet.classList.toggle("active", info.greenMode !== "der");
+      btnDer.classList.toggle("active", info.greenMode === "der");
+      btnOctet.disabled = state.mutating;
+      btnDer.disabled = state.mutating || derBlocked;
+      modeHint.textContent = derBlocked
+        ? strings.greenModeHintBrpLow
+        : (info.greenMode === "der" ? strings.greenModeHintDer : strings.greenModeHintOctet);
+      btnOctet.onclick = () => {
+        if (info.greenMode !== "octet") setPackageGreenMode(pkgObj, "octet");
+      };
+      btnDer.onclick = () => {
+        if (!derBlocked && info.greenMode !== "der") setPackageGreenMode(pkgObj, "der");
+      };
+    }
+
     const opts = document.getElementById("sheet-options");
     opts.textContent = "";
 
@@ -2316,17 +2375,44 @@
     if (state.mutating) return;
     const strings = t();
     const pkg = pkgObj.packageName;
+    const brps = state.rkpDiag && state.rkpDiag.counters ? state.rkpDiag.counters.brps : null;
+    const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
+    const defaultMode = (pkg === "com.chunqiunativecheck" && !derBlocked) ? "der" : "octet";
     state.mutating = true;
     syncMutatingState();
     try {
       if (window.ksu) {
-        await execRoot(ctrlCmd(["green-set", pkg, next ? "1" : "0"]));
+        await execRoot(ctrlCmd(["green-set", pkg, next ? defaultMode : "0"]));
       }
-      if (next) state.snapshot.greenSet.add(pkg);
-      else state.snapshot.greenSet.delete(pkg);
+      if (next) state.snapshot.greenMap.set(pkg, defaultMode);
+      else state.snapshot.greenMap.delete(pkg);
       pkgObj.isGreen = next;
       renderAll();
       showToast(next ? strings.toastGreenOn : strings.toastGreenOff);
+    } catch (err) {
+      showToast(strings.toastError(err.message));
+    } finally {
+      state.mutating = false;
+      syncMutatingState();
+      if (state.activePkg) openSheet(state.activePkg);
+    }
+  }
+
+  async function setPackageGreenMode(pkgObj, mode) {
+    if (state.mutating) return;
+    const strings = t();
+    const pkg = pkgObj.packageName;
+    const norm = mode === "der" ? "der" : "octet";
+    state.mutating = true;
+    syncMutatingState();
+    try {
+      if (window.ksu) {
+        await execRoot(ctrlCmd(["green-set", pkg, norm]));
+      }
+      state.snapshot.greenMap.set(pkg, norm);
+      pkgObj.isGreen = true;
+      renderAll();
+      showToast(norm === "der" ? strings.toastGreenModeDer : strings.toastGreenModeOctet);
     } catch (err) {
       showToast(strings.toastError(err.message));
     } finally {
