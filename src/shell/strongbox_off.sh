@@ -172,13 +172,40 @@ EOF
 $vintf_list
 EOF
 
+  # Also hide sibling SKU VINTF manifests (e.g. manifest_yupik.xml / manifest_shima.xml)
+  # and dedicated *strongbox* HAL binaries/init rc files via overlay/whiteout (+ sus_path).
+  extra_sus=""
+  for vf in /vendor/etc/vintf/manifest_*.xml /odm/etc/vintf/manifest_*.xml; do
+    [ -f "$vf" ] && [ -r "$vf" ] || continue
+    case "
+$vintf_list
+" in
+      *"
+$vf
+"*) continue ;;
+    esac
+    if strongbox_vintf_xml "$mode" "$vf" 2>/dev/null; then
+      if mkdir -p "$MODDIR/system${vf%/*}" && filter_strongbox_xml "$vf" "$MODDIR/system$vf"; then
+        extra_sus="${extra_sus}${vf}
+"
+      fi
+    fi
+  done
+  for sp in /vendor/bin/hw/*strongbox* /vendor/etc/init/*strongbox*.rc /vendor/etc/init/hw/*strongbox*.rc /odm/bin/hw/*strongbox* /odm/etc/init/*strongbox*.rc; do
+    [ -e "$sp" ] || continue
+    if mkdir -p "$MODDIR/system${sp%/*}" && ensure_whiteout "$MODDIR/system$sp"; then
+      extra_sus="${extra_sus}${sp}
+"
+    fi
+  done
+
   chown 0:0 "$MODDIR/system" 2>/dev/null || true
   chmod 0755 "$MODDIR/system" 2>/dev/null || true
   "$BB" chcon u:object_r:system_file:s0 "$MODDIR/system" 2>/dev/null || true
 
   find "$MODDIR/system" -mindepth 1 -type d | while IFS= read -r d; do
     case "$d" in
-      "$MODDIR/system/vendor"|"$MODDIR/system/vendor/etc"|"$MODDIR/system/odm")
+      "$MODDIR/system/vendor"|"$MODDIR/system/vendor/etc"|"$MODDIR/system/vendor/bin"|"$MODDIR/system/vendor/bin/hw"|"$MODDIR/system/odm"|"$MODDIR/system/odm/bin"|"$MODDIR/system/odm/bin/hw")
         context=vendor_file ;;
       *) context=vendor_configs_file ;;
     esac
@@ -191,12 +218,14 @@ EOF
   if [ -x "$SUSFS" ]; then
     set --
     while IFS= read -r p; do
+      [ -n "$p" ] || continue
       if [ -e "$p" ] && "$SUSFS" add_sus_path "$p" >> "$LOG" 2>&1; then
         set -- "$@" "$p"
       fi
     done <<EOF
 $perm_list
 $vintf_list
+$extra_sus
 EOF
     pin_sus_paths "$@"
     log "ksu_susfs add_sus_path applied ($#)"

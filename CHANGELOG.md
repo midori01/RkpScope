@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.2
+
+- Fixed **StrongBox feature masked** detection on HIDL/KeyMint devices (such as Samsung SM8350) when StrongBox is disabled: `strongbox_off.sh` now also filters sibling SKU VINTF manifests (`/vendor/etc/vintf/manifest_*.xml`) and masks dedicated `*strongbox*` HAL binaries and init `.rc` files via both overlay/whiteout (works without SUSFS) and `ksu_susfs add_sus_path` (when SUSFS is available).
+
 ## 1.13.1
 
 - Fixed **RKP Boot Status** showing `Not Loaded` on kernels that build `rkpvb` directly into the kernel without `CONFIG_RKPVB=y` in `/proc/config.gz`: `rkpvb-diag` now detects `builtin` (`builtin_interface_only`) when `/proc/rkpvb/status` is readable and `rkpvb` is not listed in `/proc/modules`.
