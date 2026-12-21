@@ -323,6 +323,7 @@
       rkpDiagReasons: {
         builtin_config_and_interface: "CONFIG_RKPVB=y found in kernel config and /proc/rkpvb/status is readable.",
         builtin_config: "CONFIG_RKPVB=y found in kernel config.",
+        builtin_interface_only: "/proc/rkpvb/status is readable and no rkpvb module is loaded (built into the kernel).",
         lkm_loaded_and_interface: "rkpvb module is loaded in the running kernel and /proc/rkpvb/status is readable.",
         lkm_loaded: "rkpvb module is loaded in the running kernel.",
         lkm_not_loaded: "Kernel config indicates a module (CONFIG_RKPVB=m), but it is not loaded in this boot.",
@@ -657,6 +658,7 @@
       rkpDiagReasons: {
         builtin_config_and_interface: "カーネル設定に CONFIG_RKPVB=y があり、/proc/rkpvb/status を読み取れました。",
         builtin_config: "カーネル設定に CONFIG_RKPVB=y が確認できました。",
+        builtin_interface_only: "/proc/rkpvb/status を読み取れ、rkpvb モジュールは未読み込みのためカーネル組み込みと判定しました。",
         lkm_loaded_and_interface: "実行中カーネルで rkpvb モジュールが読み込まれており、/proc/rkpvb/status を読み取れました。",
         lkm_loaded: "実行中カーネルで rkpvb モジュールが読み込まれています。",
         lkm_not_loaded: "カーネル設定はモジュール（CONFIG_RKPVB=m）ですが、今回の起動では未読み込みです。",

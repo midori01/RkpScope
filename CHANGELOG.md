@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.13.1
+
+- Fixed **RKP Boot Status** showing `Not Loaded` on kernels that build `rkpvb` directly into the kernel without `CONFIG_RKPVB=y` in `/proc/config.gz`: `rkpvb-diag` now detects `builtin` (`builtin_interface_only`) when `/proc/rkpvb/status` is readable and `rkpvb` is not listed in `/proc/modules`.
+
 ## 1.13.0
 
 - Added per-app **Green RKP** rewrite mode selection (`Octet` vs `DER`) in `user_green.list`, `webui_ctrl.sh green-set <pkg> <0|1|octet|der>`, `rkpvb_sync`, and the WebUI app sheet (segmented control + `Green RKP · DER` badge, with EN/JA localization).

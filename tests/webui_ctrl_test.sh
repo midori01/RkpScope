@@ -1897,6 +1897,24 @@ assert d["interface"] == "available", d
 assert d["reason"] == "source_unverified", d
 '
 
+# 4b) Interface readable, /proc/modules readable without rkpvb, config missing -> builtin
+diag_bi_iface=$(PATH="$TMP/bin:$PATH" \
+  RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \
+  RKP_RKPVB_PROC_DIR="$TMP/diag_proc" \
+  RKP_RKPVB_STATUS="$TMP/diag_proc/status" \
+  RKP_RKPVB_TARGETS="$TMP/diag_proc/targets" \
+  RKP_RKPVB_CONFIG_GZ="$TMP/diag_cfg_absent.gz" \
+  RKP_RKPVB_MODULES="$TMP/diag_mods_none" \
+  RKP_RKPVB_SYS_MODULE="$TMP/diag_sys_absent" \
+  sh "$TMP/mod/webui_ctrl.sh" rkpvb-diag)
+printf '%s\n' "$diag_bi_iface" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+assert d["source"] == "builtin", d
+assert d["interface"] == "available", d
+assert d["reason"] == "builtin_interface_only", d
+'
+
 # 5) Conflict: config=y AND lkm loaded -> source unknown + source_conflict
 diag_conf=$(PATH="$TMP/bin:$PATH" \
   RKP_MODDIR="$TMP/mod" RKP_STATE_DIR="$TMP/state" \

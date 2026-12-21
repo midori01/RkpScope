@@ -1558,6 +1558,9 @@ rkpvb_diag_json() {
     else
       diag_reason="lkm_loaded"
     fi
+  elif [ "$diag_iface" = "available" ] && [ "$diag_lkm" = "not_listed" ]; then
+    diag_source="builtin"
+    diag_reason="builtin_interface_only"
   elif [ "$diag_cfg" = "n" ] && [ "$diag_lkm" = "not_listed" ] && [ "$diag_iface" = "missing" ]; then
     diag_source="unsupported"
     diag_reason="config_disabled_and_no_module"
