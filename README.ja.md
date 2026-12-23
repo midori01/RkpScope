@@ -136,7 +136,7 @@ Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubu
 bash build.sh
 ```
 
-実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、ブート処理と OMK 編集のテスト（`tests/shell_parser_test.sh`）、共通パーサケース（`tests/parser_cases_test.sh`）、WebUI 制御スクリプトのテスト（`tests/webui_ctrl_test.sh`）、`kbtool` テスト（`tests/kbtool_test.sh`）、シェル・JS の構文チェック、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`rkpctl` と `kbtool.jar` を含む `dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
+実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、Rust パーサのテスト（`rust/core/tests`、`rust/rkpctl/tests`）、ブート処理・ロールバック・アンインストールのテスト（`tests/boot_flow_test.sh`）、WebUI 制御スクリプトのテスト（`tests/webui_ctrl_test.sh`）、`kbtool` テスト（`tests/kbtool_test.sh`）、シェル・JS の構文チェック、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`rkpctl` と `kbtool.jar` を含む `dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
 
 ## 謝辞
 

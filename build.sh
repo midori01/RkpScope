@@ -21,8 +21,9 @@ ROOT="$PWD"
     -Isrc/native/include \
     tests/native_policy_test.cpp "$RKP_POLICY_LIB" -o build/native_policy_test
 ./build/native_policy_test
-bash tests/shell_parser_test.sh
-bash tests/parser_cases_test.sh
+cargo test --quiet --locked --manifest-path rust/Cargo.toml --target-dir build/rust \
+    -p rkp-core -p rkpctl
+bash tests/boot_flow_test.sh
 bash tests/webui_ctrl_test.sh
 
 JAVAC_BIN="$(command -v javac || true)"

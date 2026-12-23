@@ -297,8 +297,8 @@ On CI (`ubuntu-24.04`), set `ANDROID_NDK_ROOT` / `ANDROID_NDK_HOME` (or push a
 creation).
 
 The build script executes C++ unit tests (`tests/native_policy_test.cpp`),
-boot flow and OMK edit tests (`tests/shell_parser_test.sh`), shared parser cases
-(`tests/parser_cases_test.sh`), WebUI control
+Rust parser tests (`rust/core/tests`, `rust/rkpctl/tests`), boot, rollback and
+uninstall tests (`tests/boot_flow_test.sh`), WebUI control
 script tests (`tests/webui_ctrl_test.sh`), `kbtool` tests
 (`tests/kbtool_test.sh`), shell and JS syntax checks, ABI dependency audits
 (`DT_NEEDED` limited to `libdl.so`/`libm.so`/`libc.so`), and an on-device
