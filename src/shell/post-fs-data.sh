@@ -228,7 +228,7 @@ select_active_keybox() {
     slug="$2"
     fpath="$3"
     [ -r "$fpath" ] || return 1
-    res=$(extract_keybox_rkp_mfr "$fpath")
+    res=$(extract_keybox_rkp_mfr "$fpath") || stop_on_parser_failure
     case "$res" in
       RKP:*)
         m="${res#RKP:}"
@@ -555,6 +555,22 @@ if [ "$1" = "--scan-apps" ]; then
   exit 0
 fi
 
+# Without the parser every keybox would look non-RKP and the current alignment
+# would be undone, so leave everything as it is.
+stop_on_parser_failure() {
+  fail_msg="Failed: could not run $RKPCTL"
+  if [ "$RUN_MODE" != "--dry-run" ]; then
+    write_file_atomic "$STATUS_LOG" "$fail_msg
+" 0644 || true
+    set_module_description "$fail_msg"
+  fi
+  echo "$fail_msg" >&2
+  [ "$RUN_MODE" = "--hot-apply" ] && exit 1
+  exit 0
+}
+RUN_MODE="${1:-}"
+rkpctl_ready || stop_on_parser_failure
+
 select_active_keybox
 
 if [ "$1" = "--dry-run" ]; then
@@ -756,9 +772,12 @@ OMK_DELETE_BACKUP=0
 if [ "$CFG_SYNC_OMK" = "1" ] && [ "$KEYBOX_SLUG" = "omk" ] && [ -f "$OMK_CFG" ]; then
   backup_failed=0
   if [ ! -f "$REAL_OMK_FILE" ]; then
-    cur_omk=$(omk_toml_get_mfr "$OMK_CFG" || true)
-    if { is_valid_mfr "$cur_omk" && [ "$cur_omk" != "$KEYBOX_MFR" ]; } ||
-      { [ -z "$cur_omk" ] && [ "$(omk_toml_mfr_count "$OMK_CFG" || true)" = "0" ]; }; then
+    cur_omk=$(omk_toml_get_mfr "$OMK_CFG") || backup_failed=1
+    cur_cnt=$(omk_toml_mfr_count "$OMK_CFG") || backup_failed=1
+    if [ "$backup_failed" = "1" ]; then
+      :
+    elif { is_valid_mfr "$cur_omk" && [ "$cur_omk" != "$KEYBOX_MFR" ]; } ||
+      { [ -z "$cur_omk" ] && [ "$cur_cnt" = "0" ]; }; then
       ensure_state_dir || true
       if write_file_atomic "$REAL_OMK_FILE" "${cur_omk:-@absent}
 " 0600; then

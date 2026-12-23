@@ -86,10 +86,12 @@
       close: "Close",
       restartApp: "Force-stop App",
       heroInactive: "No active RKP map[3] manufacturer",
-      heroHeadline: (rkp, stock) => `${rkp || "-"} RKP -> Stock ${stock || "-"}`,
+      heroHeadline: (rkp, stock) => `${rkp || "-"} RKP → Stock ${stock || "-"}`,
       appsCount: (shown, total) => `Showing ${shown} of ${total} apps (tap any app to configure)`,
       appsCountBatch: (shown, total) => `Showing ${shown} of ${total} apps (tap card to select)`,
       showMore: "Show more apps",
+      loadingState: "Loading runtime state...",
+      loadFailed: "Could not read the module state",
       loadingApps: "Loading installed apps...",
       emptyApps: "No apps match the current filter or search.",
       resetFilter: "Reset Filter",
@@ -113,7 +115,7 @@
         sysCnt > 0
           ? `Apply "${mode}" to ${total} app(s), including ${sysCnt} system app(s)?`
           : `Apply "${mode}" to ${total} selected app(s)?`,
-      toastBatchSaved: (total, mode) => `Updated ${total} app(s) -> ${mode}. Force-stop changed apps to apply.`,
+      toastBatchSaved: (total, mode) => `Updated ${total} app(s) → ${mode}. Force-stop changed apps to apply.`,
       toastBatchRestarted: (stopped, skipped) =>
         skipped > 0
           ? `Force-stopped ${stopped} app(s) (${skipped} protected skipped).`
@@ -425,6 +427,8 @@
       appsCount: (shown, total) => `${total} 件中 ${shown} 件を表示（タップして個別設定）`,
       appsCountBatch: (shown, total) => `${total} 件中 ${shown} 件を表示（タップして選択）`,
       showMore: "さらに表示",
+      loadingState: "実行状態を読み込み中...",
+      loadFailed: "モジュールの状態を読み取れませんでした",
       loadingApps: "インストール済みアプリを読み込み中...",
       emptyApps: "条件に一致するアプリがありません。",
       resetFilter: "フィルタをリセット",
@@ -756,13 +760,23 @@
     teesim: "TEESimulator",
   };
 
+  function initialLang() {
+    try {
+      const saved = localStorage.getItem("rkpScopeLang");
+      if (STRINGS[saved]) return saved;
+    } catch (_) {}
+    return (navigator.language || "").toLowerCase().startsWith("ja") ? "ja" : "en";
+  }
+
   const state = {
-    lang: navigator.language && navigator.language.toLowerCase().startsWith("ja") ? "ja" : "en",
+    lang: initialLang(),
     modDir: "/data/adb/modules/rkp_scope",
     tab: "apps",
     filter: "all",
     search: "",
     renderLimit: 80,
+    loaded: false,
+    loadFailed: false,
     multiSelect: false,
     mutating: false,
     keyboxInfoLoading: false,
@@ -965,9 +979,9 @@
   function showToast(msg) {
     const el = document.getElementById("toast");
     el.textContent = msg;
-    el.classList.remove("hidden");
+    el.classList.add("open");
     clearTimeout(showToast._timer);
-    showToast._timer = setTimeout(() => el.classList.add("hidden"), 2600);
+    showToast._timer = setTimeout(() => el.classList.remove("open"), 2600);
   }
 
   function parseSectionedText(raw) {
@@ -1201,34 +1215,42 @@
     const active = s.runtime.active === "1";
     const rkp = s.runtime.rkp_mfr || "";
     const stock = s.runtime.stock_mfr || "";
+    const loading = Boolean(window.ksu) && !state.loaded;
+    const loadText = state.loadFailed ? strings.loadFailed : strings.loadingState;
+    const stateText = active ? strings.active : strings.inactive;
 
     document.getElementById("version-badge").textContent = s.modprop.version ? `v${s.modprop.version}` : "";
     document.getElementById("lang-btn").textContent = state.lang === "ja" ? "日本語" : "EN";
-    document.getElementById("header-status-line").textContent = window.ksu
-      ? `${s.runtime.provider || "auto"} · ${active ? strings.active : strings.inactive}`
-      : strings.mockNotice;
+    document.getElementById("header-status-line").textContent = loading
+      ? loadText
+      : (window.ksu ? PROVIDER_LABELS[s.runtime.provider] || s.runtime.provider || "auto" : strings.mockNotice);
 
     const pill = document.getElementById("hero-state-pill");
-    pill.textContent = active ? strings.active : strings.inactive;
-    pill.className = `pill ${active ? "pill-ok" : "pill-muted"}`;
+    pill.textContent = loading ? "" : stateText;
+    pill.className = `pill pill-state ${active ? "pill-ok" : "pill-muted"}`;
 
-    document.getElementById("hero-headline").textContent = active ? strings.heroHeadline(rkp, stock) : strings.heroInactive;
+    document.getElementById("hero-headline").textContent = loading
+      ? loadText
+      : (active ? strings.heroHeadline(rkp, stock) : strings.heroInactive);
     document.getElementById("btn-hot-apply-top").textContent = strings.hotApply;
 
     const customTotal = s.fullSet.size + s.stealthSet.size + s.keepSet.size;
 
     const meta = document.getElementById("hero-meta");
     meta.textContent = "";
+    if (loading) return;
     const tags = [
-      `OMK=${s.omkMfr || "-"}`,
-      `GMS=${s.gmsRules.size}`,
-      `Pixel=${s.pixelRules.size}`,
-      `Custom=${customTotal}`,
+      ["OMK", s.omkMfr || "-"],
+      ["GMS", s.gmsRules.size],
+      ["Pixel", s.pixelRules.size],
+      ["Custom", customTotal],
     ];
-    for (const tag of tags) {
+    for (const [label, value] of tags) {
       const span = document.createElement("span");
       span.className = "hero-tag";
-      span.textContent = tag;
+      const val = document.createElement("strong");
+      val.textContent = value;
+      span.append(`${label} `, val);
       meta.appendChild(span);
     }
   }
@@ -1248,19 +1270,20 @@
       if (info.isPixel || info.isGms) counts.pixel++;
     }
     const labels = {
-      all: `${strings.filterAll} (${counts.all})`,
-      detector: `${strings.filterDetector} (${counts.detector})`,
-      green: `${strings.filterGreen} (${counts.green})`,
-      scope: `${strings.filterScope} (${counts.scope})`,
-      custom: `${strings.filterCustom} (${counts.custom})`,
-      user: `${strings.filterUser} (${counts.user})`,
-      pixel: `${strings.filterPixel} (${counts.pixel})`,
-      system: `${strings.filterSystem} (${counts.system})`,
+      all: strings.filterAll,
+      detector: strings.filterDetector,
+      green: strings.filterGreen,
+      scope: strings.filterScope,
+      custom: strings.filterCustom,
+      user: strings.filterUser,
+      pixel: strings.filterPixel,
+      system: strings.filterSystem,
     };
     document.querySelectorAll(".filter-chip").forEach((btn) => {
       const f = btn.dataset.filter;
-      btn.textContent = labels[f] || f;
+      btn.textContent = counts.all > 0 ? `${labels[f]} (${counts[f]})` : labels[f];
       btn.classList.toggle("active", state.filter === f);
+      btn.setAttribute("aria-pressed", state.filter === f ? "true" : "false");
     });
   }
 
@@ -1415,9 +1438,100 @@
     }
   }
 
+  // Brings the first result back under the pinned search row.
+  function scrollToResults() {
+    const row = document.querySelector(".apps-toolbar-row").getBoundingClientRect();
+    const sticky = document.querySelector(".apps-sticky");
+    const pinned = parseFloat(getComputedStyle(sticky).top) + sticky.offsetHeight;
+    if (row.top < pinned) window.scrollBy(0, row.top - pinned);
+  }
+
+  // Reusing unchanged cards keeps icons from reloading after every action.
+  const cardCache = new Map();
+
+  function getAppCard(pkgObj, info) {
+    const { stock_mfr: stock, rkp_mfr: rkp } = state.snapshot.runtime;
+    const key = JSON.stringify([state.lang, state.multiSelect, stock, rkp, info]);
+    const cached = cardCache.get(pkgObj.packageName);
+    if (cached && cached.key === key && cached.pkgObj === pkgObj) return cached.card;
+    const card = createAppCard(pkgObj, info, stock || "Stock", rkp || "RKP");
+    cardCache.set(pkgObj.packageName, { key, pkgObj, card });
+    return card;
+  }
+
+  function createAppCard(pkgObj, info, stock, rkp) {
+    const strings = t();
+    const card = document.createElement("button");
+    card.type = "button";
+    card.dataset.pkg = pkgObj.packageName;
+    card.className = `app-card${info.customMode !== "default" ? " is-custom" : ""}`;
+    if (state.multiSelect) {
+      card.disabled = info.isLocked;
+      card.onclick = () => {
+        if (info.isLocked || state.mutating) return;
+        if (state.selectedPkgs.has(pkgObj.packageName)) state.selectedPkgs.delete(pkgObj.packageName);
+        else state.selectedPkgs.add(pkgObj.packageName);
+        updateSelectionVisuals();
+        renderBatchControls();
+      };
+    } else {
+      card.onclick = () => openSheet(pkgObj);
+    }
+
+    card.appendChild(createAppIcon(pkgObj.packageName, pkgObj.appLabel));
+
+    const body = document.createElement("div");
+    body.className = "app-body";
+
+    const title = document.createElement("div");
+    title.className = "app-title";
+    title.textContent = pkgObj.appLabel;
+
+    const pkgLine = document.createElement("div");
+    pkgLine.className = "app-pkg";
+    pkgLine.textContent = pkgObj.uid != null ? `${pkgObj.packageName} · uid ${pkgObj.uid}` : pkgObj.packageName;
+
+    const badges = document.createElement("div");
+    badges.className = "app-badges";
+
+    const addBadge = (text, cls) => {
+      const b = document.createElement("span");
+      b.className = `pill ${cls}`;
+      b.textContent = text;
+      badges.appendChild(b);
+    };
+
+    if (info.customMode === "full") addBadge(strings.badgeCustomFull(stock), "pill-ok");
+    else if (info.customMode === "stealth") addBadge(strings.badgeCustomStealth(stock), "pill-ok");
+    else if (info.customMode === "keep") addBadge(strings.badgeCustomKeep(rkp), "pill-ok");
+    else if (info.isLocked) addBadge(strings.badgeLocked, "pill-muted");
+    else if (info.isGms) addBadge(strings.badgeGms(stock), "pill-muted");
+    else if (info.isPixel) {
+      addBadge(info.inScope ? strings.badgePixelRkp(stock) : strings.badgePixelSys(stock), "pill-muted");
+    } else if (info.isDetector) {
+      addBadge(strings.badgeDetector(rkp), "pill-caution");
+    } else if (pkgObj.packageName === "com.android.vending" && info.inScope) {
+      addBadge(strings.badgeKeepAuto(rkp), "pill-muted");
+    } else {
+      addBadge(strings.badgeAutoStock(stock), "pill-muted");
+    }
+
+    if (info.inScope) addBadge(strings.badgeInScope, "pill-tonal");
+    if (info.isGreen) addBadge(info.greenMode === "der" ? strings.badgeGreenDer : strings.badgeGreen, "pill-ok");
+
+    body.append(title, pkgLine, badges);
+    card.appendChild(body);
+    if (state.multiSelect) {
+      const chk = document.createElement("span");
+      chk.className = "app-check";
+      chk.setAttribute("aria-hidden", "true");
+      card.appendChild(chk);
+    }
+    return card;
+  }
+
   function renderAppsList() {
     const strings = t();
-    const rkp = state.snapshot.runtime.rkp_mfr || "RKP";
     const container = document.getElementById("apps-list");
     const moreBtn = document.getElementById("load-more-btn");
 
@@ -1425,12 +1539,12 @@
       document.getElementById("apps-summary").textContent = strings.loadingApps;
       renderBatchControls([]);
       container.textContent = "";
-      const empty = document.createElement("div");
-      empty.className = "empty-state";
-      const p = document.createElement("p");
-      p.textContent = strings.loadingApps;
-      empty.appendChild(p);
-      container.appendChild(empty);
+      for (let i = 0; i < 6; i++) {
+        const placeholder = document.createElement("div");
+        placeholder.className = "app-card app-skeleton";
+        placeholder.setAttribute("aria-hidden", "true");
+        container.appendChild(placeholder);
+      }
       moreBtn.classList.add("hidden");
       return;
     }
@@ -1443,9 +1557,8 @@
       : strings.appsCount(visible.length, filtered.length);
     renderBatchControls(filtered);
 
-    container.textContent = "";
-
     if (filtered.length === 0) {
+      container.textContent = "";
       const empty = document.createElement("div");
       empty.className = "empty-state";
       const p = document.createElement("p");
@@ -1473,82 +1586,8 @@
       return;
     }
 
-    const stock = state.snapshot.runtime.stock_mfr || "Stock";
-
-    const frag = document.createDocumentFragment();
-    for (const { pkgObj, info } of visible) {
-      const isSelected = state.multiSelect && !info.isLocked && state.selectedPkgs.has(pkgObj.packageName);
-      const card = document.createElement("button");
-      card.type = "button";
-      card.dataset.pkg = pkgObj.packageName;
-      card.className = `app-card${info.customMode !== "default" ? " is-custom" : ""}${isSelected ? " is-selected" : ""}`;
-      if (state.multiSelect) {
-        card.disabled = info.isLocked;
-        card.setAttribute("aria-pressed", isSelected ? "true" : "false");
-        card.onclick = () => {
-          if (info.isLocked || state.mutating) return;
-          if (state.selectedPkgs.has(pkgObj.packageName)) state.selectedPkgs.delete(pkgObj.packageName);
-          else state.selectedPkgs.add(pkgObj.packageName);
-          updateSelectionVisuals();
-          renderBatchControls();
-        };
-      } else {
-        card.onclick = () => openSheet(pkgObj);
-      }
-
-      card.appendChild(createAppIcon(pkgObj.packageName, pkgObj.appLabel));
-
-      const body = document.createElement("div");
-      body.className = "app-body";
-
-      const title = document.createElement("div");
-      title.className = "app-title";
-      title.textContent = pkgObj.appLabel;
-
-      const pkgLine = document.createElement("div");
-      pkgLine.className = "app-pkg";
-      pkgLine.textContent = pkgObj.uid != null ? `${pkgObj.packageName} · uid ${pkgObj.uid}` : pkgObj.packageName;
-
-      const badges = document.createElement("div");
-      badges.className = "app-badges";
-
-      const addBadge = (text, cls) => {
-        const b = document.createElement("span");
-        b.className = `pill ${cls}`;
-        b.textContent = text;
-        badges.appendChild(b);
-      };
-
-      if (info.customMode === "full") addBadge(strings.badgeCustomFull(stock), "pill-ok");
-      else if (info.customMode === "stealth") addBadge(strings.badgeCustomStealth(stock), "pill-tonal");
-      else if (info.customMode === "keep") addBadge(strings.badgeCustomKeep(rkp), "pill-tonal");
-      else if (info.isLocked) addBadge(strings.badgeLocked, "pill-warn");
-      else if (info.isGms) addBadge(strings.badgeGms(stock), "pill-ok");
-      else if (info.isPixel) {
-        addBadge(info.inScope ? strings.badgePixelRkp(stock) : strings.badgePixelSys(stock), "pill-ok");
-      } else if (info.isDetector) {
-        addBadge(strings.badgeDetector(rkp), "pill-warn");
-      } else if (pkgObj.packageName === "com.android.vending" && info.inScope) {
-        addBadge(strings.badgeKeepAuto(rkp), "pill-muted");
-      } else {
-        addBadge(strings.badgeAutoStock(stock), "pill-ok");
-      }
-
-      if (info.inScope) addBadge(strings.badgeInScope, "pill-tonal");
-      if (info.isGreen) addBadge(info.greenMode === "der" ? strings.badgeGreenDer : strings.badgeGreen, "pill-ok");
-
-      body.append(title, pkgLine, badges);
-      card.appendChild(body);
-      if (state.multiSelect) {
-        const chk = document.createElement("span");
-        chk.className = "app-check";
-        chk.setAttribute("aria-hidden", "true");
-        if (isSelected) chk.appendChild(makeCheckIconSvg());
-        card.appendChild(chk);
-      }
-      frag.appendChild(card);
-    }
-    container.appendChild(frag);
+    container.replaceChildren(...visible.map(({ pkgObj, info }) => getAppCard(pkgObj, info)));
+    if (state.multiSelect) updateSelectionVisuals();
 
     moreBtn.textContent = strings.showMore;
     moreBtn.classList.toggle("hidden", visible.length >= filtered.length);
@@ -1654,12 +1693,12 @@
     if (sheetGreenToggle) {
       sheetGreenToggle.disabled = busy || !activePkg;
     }
-    const brps = state.rkpDiag && state.rkpDiag.counters ? state.rkpDiag.counters.brps : null;
+    const brps = state.rkpDiag.data?.counters?.brps;
     const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
     const sheetGreenOctet = document.getElementById("sheet-green-mode-octet");
     const sheetGreenDer = document.getElementById("sheet-green-mode-der");
     if (sheetGreenOctet) sheetGreenOctet.disabled = busy || !activePkg;
-    if (sheetGreenDer) sheetGreenDer.disabled = busy || !activePkg || derBlocked;
+    if (sheetGreenDer) sheetGreenDer.disabled = busy || !activePkg || derBlocked || state.rkpDiag.loading;
     document.getElementById("sheet-restart-btn").disabled = busy || activeRestartHidden;
     renderRkpDiagCard();
     renderBatchControls();
@@ -1730,7 +1769,7 @@
               const badge = document.createElement("span");
               badge.textContent = statusStr;
               if (statusStr !== "APPROVED") {
-                badge.className = "pill kb-exp-amber";
+                badge.className = "pill pill-caution";
               }
               line.appendChild(badge);
             } else {
@@ -1757,13 +1796,13 @@
         const valSpan = document.createElement("span");
         valSpan.textContent = stateStr;
         if (stateStr !== "green") {
-          valSpan.className = "pill kb-exp-amber";
+          valSpan.className = "pill pill-caution";
         }
         line.append(label, valSpan);
         wrap.appendChild(line);
         if (stateStr !== "green") {
           const warn = document.createElement("div");
-          warn.className = "kb-prov-warn kb-exp-amber";
+          warn.className = "kb-prov-warn pill-caution";
           warn.textContent = strings.kbProvBootWarn;
           wrap.appendChild(warn);
         }
@@ -1795,8 +1834,8 @@
     document.getElementById("kb-active-title").textContent = strings.kbActiveTitle;
     fillKvGrid("kb-active-grid", [
       [strings.kbProviderLabel, provLabel],
-      [strings.kbPathLabel, kbPath],
       [strings.kbRkpMfrLabel, rkpText],
+      [strings.kbPathLabel, kbPath],
     ]);
 
     const liveMismatch = Boolean(liveRkp) && liveRkp !== appliedRkp;
@@ -1980,13 +2019,13 @@
               } else {
                 const daysLeft = Math.floor((notAfter - nowSec) / 86400);
                 if (notAfter <= nowSec) {
-                  expPill.className = "pill kb-exp-red";
+                  expPill.className = "pill pill-warn";
                   expPill.textContent = strings.kbExpired(dateStr);
                 } else if (daysLeft <= 3) {
-                  expPill.className = "pill kb-exp-red";
+                  expPill.className = "pill pill-warn";
                   expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
                 } else if (daysLeft <= 7) {
-                  expPill.className = "pill kb-exp-amber";
+                  expPill.className = "pill pill-caution";
                   expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
                 } else {
                   expPill.className = "pill pill-ok";
@@ -1997,7 +2036,7 @@
 
               if (hasNotBefore && notBefore > nowSec) {
                 const nyv = document.createElement("span");
-                nyv.className = "pill kb-exp-amber";
+                nyv.className = "pill pill-caution";
                 nyv.textContent = strings.kbNotYetValid;
                 badges.appendChild(nyv);
               }
@@ -2047,7 +2086,7 @@
                   cSerEl.textContent = `${strings.kbSerial}: ${c.serial || "-"}`;
                   const valEl = document.createElement("div");
                   valEl.className = "kb-cert-line";
-                  valEl.textContent = `${strings.kbCertValid}: ${formatEpochDate(c.not_before)} -> ${formatEpochDate(c.not_after)}`;
+                  valEl.textContent = `${strings.kbCertValid}: ${formatEpochDate(c.not_before)} → ${formatEpochDate(c.not_after)}`;
                   item.append(subEl, issEl, cSerEl, valEl);
                   chainList.appendChild(item);
                 });
@@ -2273,7 +2312,7 @@
     const btnDer = document.getElementById("sheet-green-mode-der");
     const modeHint = document.getElementById("sheet-green-mode-hint");
     if (modeBox && btnOctet && btnDer && modeHint) {
-      const brps = state.rkpDiag && state.rkpDiag.counters ? state.rkpDiag.counters.brps : null;
+      const brps = state.rkpDiag.data?.counters?.brps;
       const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
       modeBox.classList.toggle("hidden", !info.isGreen);
       btnOctet.textContent = strings.greenModeOctet;
@@ -2281,7 +2320,7 @@
       btnOctet.classList.toggle("active", info.greenMode !== "der");
       btnDer.classList.toggle("active", info.greenMode === "der");
       btnOctet.disabled = state.mutating;
-      btnDer.disabled = state.mutating || derBlocked;
+      btnDer.disabled = state.mutating || derBlocked || state.rkpDiag.loading;
       modeHint.textContent = derBlocked
         ? strings.greenModeHintBrpLow
         : (info.greenMode === "der" ? strings.greenModeHintDer : strings.greenModeHintOctet);
@@ -2365,19 +2404,95 @@
     restartBtn.disabled = state.mutating || restartHidden;
 
     document.getElementById("sheet-close-btn").textContent = strings.close;
-    document.getElementById("sheet-backdrop").classList.remove("hidden");
+    const backdrop = document.getElementById("sheet-backdrop");
+    if (backdrop.classList.contains("open")) return;
+    backdrop.classList.add("open");
+    document.documentElement.classList.add("sheet-open");
+    const sheet = backdrop.querySelector(".sheet");
+    sheet.style.transform = "";
+    sheet.scrollTop = 0;
+    sheet.focus({ preventScroll: true });
+    document.querySelector(".app-shell").inert = true;
+    if (!sheetHistory.leaving) enterSheetHistory();
+    // The DER option depends on the breakpoint count from the diagnostics.
+    const diag = state.rkpDiag;
+    if (window.ksu && !diag.data && !diag.loading) loadRkpDiag();
+  }
+
+  // A history entry lets the system back gesture close the sheet.
+  const sheetHistory = { entered: false, leaving: false };
+
+  function enterSheetHistory() {
+    if (sheetHistory.entered) return;
+    sheetHistory.entered = true;
+    history.pushState({ sheet: true }, "");
+  }
+
+  function onHistoryBack() {
+    sheetHistory.entered = false;
+    if (!sheetHistory.leaving) {
+      hideSheet();
+      return;
+    }
+    // Our own back() has landed; a sheet opened meanwhile needs its entry now.
+    sheetHistory.leaving = false;
+    if (state.activePkg) enterSheetHistory();
+  }
+
+  function hideSheet() {
+    if (!state.activePkg) return;
+    const pkg = state.activePkg.packageName;
+    state.activePkg = null;
+    document.getElementById("sheet-backdrop").classList.remove("open");
+    document.documentElement.classList.remove("sheet-open");
+    document.querySelector(".app-shell").inert = false;
+    cardCache.get(pkg)?.card.focus({ preventScroll: true });
   }
 
   function closeSheet() {
-    state.activePkg = null;
-    document.getElementById("sheet-backdrop").classList.add("hidden");
+    hideSheet();
+    if (sheetHistory.entered && !sheetHistory.leaving) {
+      sheetHistory.leaving = true;
+      history.back();
+    }
+  }
+
+  function bindSheetDrag() {
+    const sheet = document.querySelector(".sheet");
+    const grip = document.getElementById("sheet-grip");
+    let startY = null;
+    let offset = 0;
+    grip.onpointerdown = (ev) => {
+      if (!ev.isPrimary) return;
+      startY = ev.clientY;
+      offset = 0;
+      grip.setPointerCapture(ev.pointerId);
+      sheet.classList.add("dragging");
+    };
+    grip.onpointermove = (ev) => {
+      if (startY === null || !ev.isPrimary) return;
+      offset = Math.max(0, ev.clientY - startY);
+      sheet.style.transform = `translateY(${offset}px)`;
+    };
+    const finish = (ev) => {
+      if (startY === null || !ev.isPrimary) return;
+      startY = null;
+      sheet.classList.remove("dragging");
+      sheet.style.transform = "";
+      if (offset > 90) closeSheet();
+    };
+    grip.onpointerup = finish;
+    grip.onpointercancel = (ev) => {
+      if (ev.isPrimary) offset = 0;
+      finish(ev);
+    };
   }
 
   async function togglePackageGreen(pkgObj, next) {
     if (state.mutating) return;
     const strings = t();
     const pkg = pkgObj.packageName;
-    const brps = state.rkpDiag && state.rkpDiag.counters ? state.rkpDiag.counters.brps : null;
+    const brps = state.rkpDiag.data?.counters?.brps;
     const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
     const defaultMode = (pkg === "com.chunqiunativecheck" && !derBlocked) ? "der" : "octet";
     state.mutating = true;
@@ -2608,10 +2723,14 @@
               }
               const raw = await execRoot(ctrlCmd(["snapshot"]));
               parseSnapshot(raw);
+              state.loaded = true;
             }
             if (next.forceRescanPkgs || state.packages.length === 0) {
               state.packagesLoading = true;
-              if (state.packages.length === 0) renderAll();
+              if (state.packages.length === 0) {
+                renderAll();
+                await nextFrame();
+              }
               state.packages = await loadPackages();
               state.packagesLoading = false;
             }
@@ -2632,6 +2751,7 @@
             showToast(t().toastError(err.message));
           } finally {
             state.packagesLoading = false;
+            state.loadFailed = !state.loaded;
             renderAll(compLog);
           }
         }
@@ -2646,6 +2766,7 @@
 
   function renderStaticI18n() {
     const strings = t();
+    document.documentElement.lang = state.lang;
     document.getElementById("app-search").placeholder = strings.searchPlaceholder;
     document.querySelectorAll(".nav-item span[data-i18n]").forEach((el) => {
       const k = el.dataset.i18n;
@@ -2889,6 +3010,7 @@
         state.rkpDiag.loading = false;
         renderSettingsAndLogs();
         renderRkpDiagCard();
+        if (state.activePkg && !state.mutating) openSheet(state.activePkg);
       }
     }
   }
@@ -3039,8 +3161,15 @@
   }
 
   function bindEvents() {
+    const tabScroll = {};
     document.querySelectorAll(".nav-item").forEach((btn) => {
       btn.onclick = async () => {
+        if (btn.dataset.tab === state.tab) {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } else {
+          tabScroll[state.tab] = window.scrollY;
+        }
+        const switched = btn.dataset.tab !== state.tab;
         state.tab = btn.dataset.tab;
         if (state.tab !== "apps" && state.multiSelect) {
           state.multiSelect = false;
@@ -3048,6 +3177,7 @@
         }
         document.querySelectorAll(".nav-item").forEach((b) => b.classList.toggle("active", b === btn));
         document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${state.tab}`));
+        if (switched) window.scrollTo(0, tabScroll[state.tab] || 0);
         renderBatchControls();
         if (state.tab === "keybox") {
           if (!state.keyboxInfoLoading) loadKeyboxInfo();
@@ -3061,6 +3191,9 @@
 
     document.getElementById("lang-btn").onclick = () => {
       state.lang = state.lang === "ja" ? "en" : "ja";
+      try {
+        localStorage.setItem("rkpScopeLang", state.lang);
+      } catch (_) {}
       renderAll();
     };
 
@@ -3083,7 +3216,10 @@
       state.renderLimit = 80;
       clearBtn.classList.toggle("hidden", !state.search);
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(renderAppsList, 150);
+      searchTimer = setTimeout(() => {
+        renderAppsList();
+        scrollToResults();
+      }, 150);
     };
     clearBtn.onclick = () => {
       clearTimeout(searchTimer);
@@ -3092,6 +3228,7 @@
       state.renderLimit = 80;
       clearBtn.classList.add("hidden");
       renderAppsList();
+      scrollToResults();
     };
 
     document.querySelectorAll(".filter-chip").forEach((btn) => {
@@ -3100,6 +3237,8 @@
         state.renderLimit = 80;
         renderFilterChips();
         renderAppsList();
+        scrollToResults();
+        btn.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
       };
     });
 
@@ -3107,6 +3246,12 @@
       state.renderLimit += 100;
       renderAppsList();
     };
+
+    if (typeof IntersectionObserver === "function") {
+      new IntersectionObserver((entries) => {
+        if (entries[0].isIntersecting) document.getElementById("load-more-btn").click();
+      }, { rootMargin: "600px" }).observe(document.getElementById("load-more-btn"));
+    }
 
     document.getElementById("btn-batch-mode").onclick = () => {
       if (state.mutating) return;
@@ -3469,6 +3614,8 @@
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape" && state.activePkg) closeSheet();
     });
+    window.addEventListener("popstate", onHistoryBack);
+    bindSheetDrag();
 
     bindMutation(["sheet-restart-btn"], async () => {
       if (!state.activePkg) return;
@@ -3481,6 +3628,8 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     bindEvents();
+    state.packagesLoading = Boolean(window.ksu);
+    renderAll();
     refreshAll(true).then(() => {
       if (window.ksu && typeof window.ksu.spawn === "function" &&
           state.keyboxInfo === null && !state.keyboxInfoLoading) {

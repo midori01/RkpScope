@@ -81,7 +81,7 @@ Per-app choices in the WebUI:
   `TrickyStore`, or `TEESimulator`), `keybox_path`, and detected RKP `map[3]`
   manufacturer (or whether the file is non-RKP / has no `map[3]` manufacturer).
 - **Certificates & expiry**: Inspects the active keybox (and OMK
-  `keybox_strongbox.xml` when present) via `kbtool.jar`, listing each key's
+  `keybox_strongbox.xml` when present) via `rkpctl`, listing each key's
   certificate chain (`ecdsa` / `rsa`) with leaf subject, serial, issuer, and
   validity dates. Chain expiry is the earliest expiry date across all
   certificates in the chain, shown with days left (amber within 7 days, red
@@ -99,7 +99,7 @@ Per-app choices in the WebUI:
   shown until a keybox file changes. It only looks the serials up in Google's
   public revocation list, so no match does not guarantee that a keybox is
   unrevoked or valid.
-- **Compatibility**: Keybox certificate features require Android 8.0+ (`kbtool` targets API 26).
+- **Compatibility**: Keybox certificate features require Android 8.0+.
 
 ### Disable StrongBox
 
@@ -214,8 +214,8 @@ services on Google Pixel devices:
 
 - **`post-fs-data.sh` + `asn1_rkp.sh`**:
   - Parses PEM certificates in the active keybox (Oh My Keymint, TrickyStore, or
-    TEESimulator) using an ITU-T X.690 ASN.1 DER structural walker and RFC 8949
-    CBOR map decoder.
+    TEESimulator) through `rkpctl`, a small Rust tool with an ITU-T X.690 DER
+    walker and RFC 8949 CBOR decoder. If it cannot run, nothing is changed.
   - Captures genuine pre-boot stock properties once per boot. Stores the kernel boot ID
     and Zygote's boot manufacturer in `/data/adb/rkp_scope/boot.state`.
   - Atomically updates OMK `config.toml [device].manufacturer` preserving file
@@ -267,11 +267,24 @@ services on Google Pixel devices:
 - `.align.lock`: `flock` lock file serializing boot alignment, Hot Apply, settings updates, and StrongBox actions so runs do not overlap.
 - `companion.log` *(when `debug=1`)*: bounded Zygisk companion decision trace.
 
+## Source Layout
+
+- `rust/core`: DER / CBOR certificate parsing, OMK config, scope and package
+  list rules, and the restoration policy. No dependencies and no `unsafe`.
+- `rust/rkpctl`: the command-line tool (`bin/rkpctl`) used by the shell scripts,
+  including certificate inspection and revocation matching.
+- `rust/companion`: exposes the same rules to the Zygisk companion.
+- `src/native`: Zygisk entry points, PLT hooks, and the StrongBox helpers (C / C++).
+- `src/kbtool`: downloads the revocation list and generates the local StrongBox
+  keybox, which need Android's TLS stack and key generators (Java).
+- `src/shell`, `src/webroot`: boot flow, WebUI backend, and WebUI.
+
 ## Build & Test
 
 Supports both **Android NDK** cross-compilation (including GitHub Actions
 `ubuntu-24.04` via `.github/workflows/build.yml`) and on-device **Termux Clang**
-with `lld` + `zip`. Building `kbtool.jar` requires a **JDK** (`javac`) and
+with `lld` + `zip`. Building needs **Rust** (with the
+`aarch64-linux-android` target when cross-compiling), and `kbtool.jar` requires a **JDK** (`javac`) and
 **`d8`** (on `PATH` or in `$ANDROID_HOME/build-tools`), and the test suite also
 uses `java`, `openssl`, and `python3`:
 
@@ -284,12 +297,13 @@ On CI (`ubuntu-24.04`), set `ANDROID_NDK_ROOT` / `ANDROID_NDK_HOME` (or push a
 creation).
 
 The build script executes C++ unit tests (`tests/native_policy_test.cpp`),
-shell DER/CBOR parser tests (`tests/shell_parser_test.sh`), WebUI control
+boot flow and OMK edit tests (`tests/shell_parser_test.sh`), shared parser cases
+(`tests/parser_cases_test.sh`), WebUI control
 script tests (`tests/webui_ctrl_test.sh`), `kbtool` tests
 (`tests/kbtool_test.sh`), shell and JS syntax checks, ABI dependency audits
 (`DT_NEEDED` limited to `libdl.so`/`libm.so`/`libc.so`), and an on-device
 bionic `dlopen(RTLD_NOW)` smoke test before generating
-`dist/RKP-Scope-<version>.zip` (including `kbtool.jar`) and
+`dist/RKP-Scope-<version>.zip` (including `rkpctl` and `kbtool.jar`) and
 `dist/RKP-Scope-<version>.zip.sha256`.
 
 ## Credits & Acknowledgements

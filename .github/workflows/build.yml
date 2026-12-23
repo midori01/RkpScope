@@ -156,6 +156,9 @@ jobs:
             [ -n "$d8_bin" ] && [ -x "$d8_bin" ]
           fi
 
+      - name: Ensure Rust Android target
+        run: rustup target add aarch64-linux-android
+
       - name: Build, test, and package module
         run: bash build.sh
 

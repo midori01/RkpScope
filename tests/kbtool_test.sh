@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+. "$ROOT/tests/rkpctl_env.sh"
 
 CLASSES_DIR="$ROOT/build/kbtool-classes"
 SRC_DIR="$ROOT/src/kbtool/com/rkpscope/kbtool"
@@ -29,7 +30,12 @@ if [ "$need_compile" -eq 1 ]; then
   fi
 fi
 
-run_kbtool() {
+# Same routing as on the device, with a desktop JVM in place of app_process.
+RKPCTL="$RKP_RKPCTL"
+STATE_DIR="$TMP"
+unset RKP_KBTOOL_CMD
+eval "$(awk '/^run_kbtool\(\)|^check_revocation\(\)/{on=1} on{print} on && /^[})]$/{on=0}' "$ROOT/src/shell/webui_ctrl.sh")"
+run_java_tool() {
   java -cp "$CLASSES_DIR" com.rkpscope.kbtool.Main "$@"
 }
 

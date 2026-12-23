@@ -87,154 +87,42 @@ is_valid_pkg() {
   return 0
 }
 
-rewrite_green_list() {
-  src="$1"
-  target="$2"
-  mode="$3"
-  ensure_state_dir || return 1
-
-  kept=""
-  if [ -r "$src" ]; then
-    kept=$(run_awk -v t="$target" '
-      {
-        raw = $0
-        gsub(/\r/, "", raw)
-        trimmed = raw
-        sub(/^[ \t]+/, "", trimmed)
-        sub(/[ \t]+$/, "", trimmed)
-        if (trimmed == "") next
-        if (substr(trimmed, 1, 1) == "#") {
-          print raw
-          next
-        }
-        split(trimmed, fields, /[ \t]+/)
-        if (fields[1] == t) next
-        print raw
-      }
-    ' "$src") || return 1
-  fi
-
-  out=""
-  if [ -n "$kept" ]; then
-    out="${kept}
-"
-  fi
-  case "$mode" in
-    octet) out="${out}${target}
-" ;;
-    der) out="${out}${target} der
-" ;;
-  esac
-
-  if [ -z "$out" ]; then
-    rm -f "$src"
-  else
-    write_file_atomic "$src" "$out" 0644
-  fi
-}
-
 clean_list_file() {
-  src="$1"
-  [ -r "$src" ] || return 0
-  run_awk '
-    {
-      gsub(/\r/, "")
-      sub(/^[ \t]+/, "")
-      sub(/[ \t]+$/, "")
-      if ($0 != "" && substr($0, 1, 1) != "#" && !seen[$0]++) print
-    }
-  ' "$src"
+  "$RKPCTL" list-show "$1"
 }
 
-rewrite_list_without_pkg() {
-  src="$1"
-  target="$2"
-  mode="$3"
+# rewrite_list <file> <add|remove> <suffix> <package>...
+rewrite_list() {
+  list_file="$1"
+  shift
   ensure_state_dir || return 1
-
-  kept=""
-  if [ -r "$src" ]; then
-    kept=$(run_awk -v t="$target" '
-      {
-        raw = $0
-        gsub(/\r/, "", raw)
-        trimmed = raw
-        sub(/^[ \t]+/, "", trimmed)
-        sub(/[ \t]+$/, "", trimmed)
-        if (trimmed == t) next
-        print raw
-      }
-    ' "$src") || return 1
-  fi
-
-  out=""
-  if [ -n "$kept" ]; then
-    out="${kept}
-"
-  fi
-  if [ "$mode" = "add" ]; then
-    out="${out}${target}
-"
-  fi
-
-  if [ -z "$out" ]; then
-    rm -f "$src"
+  list_body=$("$RKPCTL" list-edit "$list_file" "$@") || return 1
+  if [ -z "$list_body" ]; then
+    rm -f "$list_file"
   else
-    write_file_atomic "$src" "$out" 0644
+    write_file_atomic "$list_file" "$list_body
+" 0644
   fi
 }
 
-rewrite_list_batch() {
-  src="$1"
-  op="$2"
-  tgt_file="$3"
-  [ -s "$tgt_file" ] || return 0
-  ensure_state_dir || return 1
-
-  tmp="${src}.tmp.$$"
-  if [ -r "$src" ]; then
-    if ! run_awk -v op="$op" '
-      NR == FNR {
-        if ($0 != "" && !tseen[$0]++) {
-          tmap[$0] = 1
-          torder[++tcnt] = $0
-        }
-        next
-      }
-      {
-        raw = $0
-        gsub(/\r/, "", raw)
-        trimmed = raw
-        sub(/^[ \t]+/, "", trimmed)
-        sub(/[ \t]+$/, "", trimmed)
-        if (trimmed in tmap) next
-        print raw
-      }
-      END {
-        if (op == "add") {
-          for (i = 1; i <= tcnt; i++) print torder[i]
-        }
-      }
-    ' "$tgt_file" "$src" > "$tmp" 2>/dev/null; then
-      rm -f "$tmp"
-      return 1
-    fi
-  elif [ "$op" = "add" ]; then
-    if ! run_awk '$0 != "" && !seen[$0]++ { print }' "$tgt_file" > "$tmp" 2>/dev/null; then
-      rm -f "$tmp"
-      return 1
-    fi
-  else
-    rm -f "$tmp"
-    return 0
+# assign_mode <default|full|stealth|keep> <package>...
+# Adds before removing, so an interrupted run never drops a package.
+assign_mode() {
+  mode="$1"
+  shift
+  case "$mode" in
+    default) add_to="" ;;
+    full) add_to="$FULL_LIST" ;;
+    stealth) add_to="$STEALTH_LIST" ;;
+    keep) add_to="$KEEP_LIST" ;;
+  esac
+  if [ -n "$add_to" ]; then
+    rewrite_list "$add_to" add "" "$@" || return 1
   fi
-
-  if [ ! -s "$tmp" ]; then
-    rm -f "$tmp" "$src"
-    return 0
-  fi
-  chmod 0644 "$tmp" 2>/dev/null || true
-  mv -f "$tmp" "$src"
+  for other in "$FULL_LIST" "$STEALTH_LIST" "$KEEP_LIST"; do
+    [ "$other" = "$add_to" ] && continue
+    rewrite_list "$other" remove "" "$@" || return 1
+  done
 }
 
 emit_provider_scope() {
@@ -246,155 +134,18 @@ emit_provider_scope() {
     fi
   fi
 
-  if [ "$prov" = "omk" ]; then
-    replace_mode=0
-    omk_mfr=""
-    if [ -r "$OMK_CFG" ]; then
-      omk_mfr=$(omk_toml_get_mfr "$OMK_CFG" 2>/dev/null || true)
-      replace_mode=$(run_awk '
-        BEGIN { sec = ""; rep = 0 }
-        NR == 1 { sub("^" "\357\273\277", "") }
-        {
-          ln = $0
-          gsub(/\r/, "", ln)
-          sub(/^[ \t]+/, "", ln)
-          if (ln == "" || substr(ln, 1, 1) == "#") next
-          if (substr(ln, 1, 1) == "[") {
-            sec = ln
-            sub(/\].*$/, "", sec)
-            gsub(/[[ \t]/, "", sec)
-            next
-          }
-          if ((sec == "main" && ln ~ /^backend[ \t]*=/) || (sec == "" && ln ~ /^main\.backend[ \t]*=/)) {
-            sub(/^[^=]*=[ \t]*/, "", ln)
-            sub(/[ \t]*#.*$/, "", ln)
-            gsub(/["\047 \t]/, "", ln)
-            rep = (ln == "replace") ? 1 : 0
-          }
-        }
-        END { print rep }
-      ' "$OMK_CFG")
-    fi
-    printf 'omk_mfr=%s\n' "$omk_mfr"
-    if [ "$replace_mode" = "1" ]; then
-      printf 'scope_mode=all\n'
-      return 0
-    fi
-    if [ -r "$OMK_INJ" ]; then
-      run_awk '
-        BEGIN { sec = ""; in_arr = ""; main_en = 1; filt_en = 1 }
-        NR == 1 { sub("^" "\357\273\277", "") }
-        {
-          ln = $0
-          gsub(/\r/, "", ln)
-          # Strip non-quoted # comments simply
-          out = ""
-          q = ""
-          for (i = 1; i <= length(ln); i++) {
-            ch = substr(ln, i, 1)
-            if (q == "") {
-              if (ch == "#") break
-              if (ch == "\"" || ch == "\047") q = ch
-            } else if (ch == q && substr(ln, i - 1, 1) != "\\") {
-              q = ""
-            }
-            out = out ch
-          }
-          ln = out
-          sub(/^[ \t]+/, "", ln)
-          sub(/[ \t]+$/, "", ln)
-          if (ln == "") next
-
-          if (in_arr == "" && substr(ln, 1, 1) == "[") {
-            sec = ln
-            sub(/\].*$/, "", sec)
-            gsub(/[[ \t]/, "", sec)
-            next
-          }
-
-          if (in_arr == "") {
-            bidx = index(ln, "[")
-            if (sec == "" && ln ~ /^scoop[ \t]*=/ && bidx > 0) {
-              in_arr = "scoop"
-              ln = substr(ln, bidx + 1)
-            } else if (((sec == "filter" && ln ~ /^deny_packages[ \t]*=/) || (sec == "" && ln ~ /^filter\.deny_packages[ \t]*=/)) && bidx > 0) {
-              in_arr = "deny"
-              ln = substr(ln, bidx + 1)
-            } else if ((sec == "main" && ln ~ /^enabled[ \t]*=/) || (sec == "" && ln ~ /^main\.enabled[ \t]*=/)) {
-              v = ln; sub(/^[^=]*=[ \t]*/, "", v); gsub(/[ \t]/, "", v)
-              main_en = (v == "false") ? 0 : 1
-              next
-            } else if ((sec == "filter" && ln ~ /^enabled[ \t]*=/) || (sec == "" && ln ~ /^filter\.enabled[ \t]*=/)) {
-              v = ln; sub(/^[^=]*=[ \t]*/, "", v); gsub(/[ \t]/, "", v)
-              filt_en = (v == "false") ? 0 : 1
-              next
-            } else {
-              next
-            }
-          }
-
-          if (in_arr != "") {
-            rest = ln
-            while (match(rest, /"[^"]+"|\047[^\047]+\047/)) {
-              tok = substr(rest, RSTART + 1, RLENGTH - 2)
-              if (in_arr == "scoop") scoop[tok] = 1
-              else deny[tok] = 1
-              rest = substr(rest, RSTART + RLENGTH)
-            }
-            if (ln ~ /\]/) in_arr = ""
-          }
-        }
-        END {
-          if (!main_en) { print "scope_mode=none"; exit }
-          for (d in deny) printf "deny=%s\n", d
-          if (!filt_en) { print "scope_mode=all_except_deny"; exit }
-          print "scope_mode=list"
-          for (s in scoop) {
-            if (!(s in deny)) printf "scope=%s\n", s
-          }
-        }
-      ' "$OMK_INJ"
-    else
-      printf 'scope_mode=none\n'
-    fi
-    return 0
-  fi
-
-  if [ "$prov" = "tricky_store" ] && [ -r "$TS_TARGET" ]; then
-    printf 'scope_mode=list\n'
-    run_awk '
-      {
-        ln = $0
-        gsub(/\r/, "", ln)
-        sub(/#.*$/, "", ln)
-        sub(/^[ \t]+/, "", ln)
-        sub(/[ \t]+$/, "", ln)
-        if (ln == "" || substr(ln, 1, 1) == "[") next
-        sub(/[!?]+$/, "", ln)
-        sub(/[ \t]+$/, "", ln)
-        if (ln != "" && !seen[ln]++) printf "scope=%s\n", ln
-      }
-    ' "$TS_TARGET"
-    return 0
-  fi
-
-  if [ "$prov" = "teesim" ] && [ -r "$TEE_TARGET" ]; then
-    printf 'scope_mode=list\n'
-    run_awk '
-      {
-        ln = $0
-        gsub(/\r/, "", ln)
-        sub(/#.*$/, "", ln)
-        sub(/^[ \t]+/, "", ln)
-        sub(/[ \t]+$/, "", ln)
-        if (ln == "" || substr(ln, 1, 1) == "[") next
-        sub(/[!?]+$/, "", ln)
-        sub(/[ \t]+$/, "", ln)
-        if (ln != "" && !seen[ln]++) printf "scope=%s\n", ln
-      }
-    ' "$TEE_TARGET"
-    return 0
-  fi
+  case "$prov" in
+    omk)
+      printf 'omk_mfr=%s\n' "$(omk_toml_get_mfr "$OMK_CFG" 2>/dev/null)"
+      "$RKPCTL" omk-scope "$OMK_CFG" "$OMK_INJ" && return 0
+      ;;
+    tricky_store)
+      [ -r "$TS_TARGET" ] && "$RKPCTL" target-scope "$TS_TARGET" && return 0
+      ;;
+    teesim)
+      [ -r "$TEE_TARGET" ] && "$RKPCTL" target-scope "$TEE_TARGET" && return 0
+      ;;
+  esac
 
   printf 'scope_mode=none\n'
 }
@@ -429,29 +180,7 @@ read_state_field() {
 }
 
 json_escape() {
-  printf '%s' "$1" | run_awk '
-    BEGIN {
-      ORS = ""
-      for (i = 1; i < 32; i++) {
-        ctrl[sprintf("%c", i)] = sprintf("\\u%04x", i)
-      }
-      ctrl[sprintf("%c", 8)] = "\\b"
-      ctrl[sprintf("%c", 9)] = "\\t"
-      ctrl[sprintf("%c", 10)] = "\\n"
-      ctrl[sprintf("%c", 12)] = "\\f"
-      ctrl[sprintf("%c", 13)] = "\\r"
-    }
-    {
-      if (NR > 1) printf "\\n"
-      for (i = 1; i <= length($0); i++) {
-        c = substr($0, i, 1)
-        if (c == "\\") printf "\\\\"
-        else if (c == "\"") printf "\\\""
-        else if (c in ctrl) printf "%s", ctrl[c]
-        else printf "%s", c
-      }
-    }
-  '
+  printf '%s' "$1" | "$RKPCTL" json-escape
 }
 
 file_sha256() {
@@ -489,6 +218,7 @@ build_hashes_json() {
   printf '%s]\n' "$out"
 }
 
+# run_kbtool <inspect <xml>...|revocation <xml>...|gen-strongbox <out>>
 run_kbtool() {
   if [ -n "${RKP_KBTOOL_CMD:-}" ]; then
     if [ -x "$RKP_KBTOOL_CMD" ]; then
@@ -498,6 +228,35 @@ run_kbtool() {
     fi
     return $?
   fi
+  case "${1:-}" in
+    inspect) "$RKPCTL" "$@" 9>&- ;;
+    revocation)
+      shift
+      check_revocation "$@"
+      ;;
+    *) run_java_tool "$@" ;;
+  esac
+}
+
+# Downloads Google's status list only when a certificate needs it.
+check_revocation() (
+  rev_rc=0
+  "$RKPCTL" revocation scan "$@" || rev_rc=$?
+  [ "$rev_rc" -eq 3 ] || exit "$rev_rc"
+  rev_list="$STATE_DIR/.revocation.list.$$"
+  trap 'rm -f "$rev_list"' EXIT
+  trap 'exit 143' HUP INT TERM
+  if rev_err=$(run_java_tool fetch-status 2>&1 >"$rev_list"); then
+    rev_state="list=$rev_list"
+  else
+    rev_err="${rev_err##*kbtool failed: }"
+    rev_state="error=${rev_err:-could not download the status list}"
+  fi
+  "$RKPCTL" revocation "$rev_state" "$@"
+)
+
+# The parts that need Android's TLS stack and key generators.
+run_java_tool() {
   [ -r "$KB_JAR" ] || { echo "kbtool.jar not found: $KB_JAR" >&2; return 1; }
   if command -v app_process >/dev/null 2>&1; then
     kb_app="app_process"
@@ -548,474 +307,13 @@ apply_omk_file_attrs() {
   return 0
 }
 
-strip_xml_comments() {
-  [ -r "$1" ] || return 1
-  run_awk '
-    BEGIN { in_comment = 0 }
-    {
-      ln = $0
-      gsub(/\r/, "", ln)
-      out = ""
-      while (length(ln) > 0) {
-        if (in_comment) {
-          end_idx = index(ln, "-->")
-          if (end_idx == 0) {
-            ln = ""
-          } else {
-            ln = substr(ln, end_idx + 3)
-            in_comment = 0
-          }
-        } else {
-          start_idx = index(ln, "<!--")
-          if (start_idx == 0) {
-            out = out ln
-            ln = ""
-          } else {
-            out = out substr(ln, 1, start_idx - 1)
-            ln = substr(ln, start_idx + 4)
-            in_comment = 1
-          }
-        }
-      }
-      if (!in_comment || out != "") print out
-    }
-  ' "$1"
-}
-
 is_strongbox_local_xml() {
-  [ -r "$1" ] || return 1
-  strip_xml_comments "$1" | run_awk '
-    function find_attr(s, target,   rest, tok, eq, name, val) {
-      rest = s
-      while (match(rest, /[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*("[^"]*"|\047[^\047]*\047)/)) {
-        tok = substr(rest, RSTART, RLENGTH)
-        eq = index(tok, "=")
-        name = substr(tok, 1, eq - 1)
-        sub(/[ \t]+$/, "", name)
-        val = substr(tok, eq + 1)
-        sub(/^[ \t]+/, "", val)
-        val = substr(val, 2, length(val) - 2)
-        if (name == target) return val
-        rest = substr(rest, RSTART + RLENGTH)
-      }
-      return ""
-    }
-    BEGIN { in_tag = ""; q = ""; tag = ""; kb_open = 0; kb_dev = ""; kb_has_key = 0; n_kb = 0; bad = 0 }
-    {
-      ln = $0
-      n = length(ln)
-      for (i = 1; i <= n; i++) {
-        c = substr(ln, i, 1)
-        if (in_tag == "") {
-          if (c == "<") {
-            if (substr(ln, i, 7) == "<Keybox") {
-              nxt = substr(ln, i + 7, 1)
-              if (nxt == "" || nxt ~ /[ \t>\/]/) {
-                in_tag = "Keybox"; q = ""; tag = ""; i += 6
-              }
-            } else if (substr(ln, i, 8) == "</Keybox") {
-              nxt = substr(ln, i + 8, 1)
-              if (nxt == "" || nxt ~ /[ \t>]/) {
-                in_tag = "/Keybox"; q = ""; tag = ""; i += 7
-              }
-            } else if (kb_open && substr(ln, i, 4) == "<Key") {
-              nxt = substr(ln, i + 4, 1)
-              if (nxt == "" || nxt ~ /[ \t>\/]/) {
-                in_tag = "Key"; q = ""; tag = ""; i += 3
-              }
-            }
-          }
-        } else if (q != "") {
-          tag = tag c
-          if (c == q) q = ""
-        } else if (in_tag != "/Keybox" && (c == "\"" || c == "\047")) {
-          tag = tag c
-          q = c
-        } else if (c == ">") {
-          if (in_tag == "Keybox") {
-            sub(/[ \t\r\n]+$/, "", tag)
-            if (substr(tag, length(tag), 1) != "/") {
-              if (kb_open) bad = 1
-              kb_open = 1
-              kb_dev = find_attr(tag, "DeviceID")
-              kb_has_key = 0
-            }
-          } else if (in_tag == "/Keybox") {
-            if (kb_open && tag ~ /^[ \t]*$/) {
-              if (kb_has_key) {
-                n_kb++
-                if (kb_dev != "strongbox-local") bad = 1
-              }
-              kb_open = 0; kb_dev = ""; kb_has_key = 0
-            }
-          } else if (in_tag == "Key") {
-            sub(/[ \t\r\n]+$/, "", tag)
-            if (substr(tag, length(tag), 1) != "/") {
-              kb_has_key = 1
-            }
-          }
-          in_tag = ""; tag = ""
-        } else {
-          tag = tag c
-        }
-      }
-      if (in_tag != "") tag = tag " "
-    }
-    END { exit !(in_tag == "" && !kb_open && n_kb > 0 && !bad) }
-  '
+  "$RKPCTL" keybox-local "$1"
 }
 
 is_valid_strongbox_xml() {
-  [ -f "${1:-}" ] && [ -s "$1" ] && [ -r "$1" ] || return 1
-  strip_xml_comments "$1" | run_awk '
-    function find_attr(s, target,   rest, tok, eq, name, val) {
-      rest = s
-      while (match(rest, /[A-Za-z_:][A-Za-z0-9_.:-]*[ \t]*=[ \t]*("[^"]*"|\047[^\047]*\047)/)) {
-        tok = substr(rest, RSTART, RLENGTH)
-        eq = index(tok, "=")
-        name = substr(tok, 1, eq - 1)
-        sub(/[ \t]+$/, "", name)
-        val = substr(tok, eq + 1)
-        sub(/^[ \t]+/, "", val)
-        val = substr(val, 2, length(val) - 2)
-        if (name == target) return val
-        rest = substr(rest, RSTART + RLENGTH)
-      }
-      return ""
-    }
-    BEGIN { in_tag = ""; q = ""; tag = ""; pem_kind = ""; pem_b64 = 0; pem_err = 0 }
-    {
-      ln = $0
-      n = length(ln)
-      for (i = 1; i <= n; i++) {
-        c = substr(ln, i, 1)
-        if (in_tag == "") {
-          if (c == "<") {
-            if (substr(ln, i, 7) == "<Keybox") {
-              nxt = substr(ln, i + 7, 1)
-              if (nxt == "" || nxt ~ /[ \t>\/]/) {
-                in_tag = "Keybox"; q = ""; tag = ""; i += 6
-              }
-            } else if (substr(ln, i, 4) == "<Key") {
-              nxt = substr(ln, i + 4, 1)
-              if (nxt == "" || nxt ~ /[ \t>\/]/) {
-                in_tag = "Key"; q = ""; tag = ""; i += 3
-              }
-            }
-          }
-        } else if (q != "") {
-          tag = tag c
-          if (c == q) q = ""
-        } else if (c == "\"" || c == "\047") {
-          tag = tag c
-          q = c
-        } else if (c == ">") {
-          sub(/[ \t\r\n]+$/, "", tag)
-          if (substr(tag, length(tag), 1) != "/") {
-            if (in_tag == "Keybox") n_kb++
-            else if (in_tag == "Key") {
-              n_key++
-              if (find_attr(tag, "algorithm") != "") n_key_alg++
-            }
-          }
-          in_tag = ""; tag = ""
-        } else {
-          tag = tag c
-        }
-      }
-      if (in_tag != "") tag = tag " "
-      tmp = ln; n_aa += gsub(/<AndroidAttestation([ \t>]|$)/, "&", tmp)
-      tmp = ln; n_aa_end += gsub(/<\/AndroidAttestation[ \t]*>/, "&", tmp)
-      tmp = ln; n_kb_end += gsub(/<\/Keybox[ \t]*>/, "&", tmp)
-      tmp = ln; n_key_end += gsub(/<\/Key[ \t]*>/, "&", tmp)
-      rest = ln
-      while (!pem_err && match(rest, /-----(BEGIN|END) (CERTIFICATE|(EC |RSA )?PRIVATE KEY)-----/)) {
-        pre = substr(rest, 1, RSTART - 1)
-        tok = substr(rest, RSTART, RLENGTH)
-        rest = substr(rest, RSTART + RLENGTH)
-        if (substr(tok, 1, 11) == "-----BEGIN ") {
-          if (pem_kind != "") { pem_err = 1; break }
-          pem_kind = substr(tok, 12, length(tok) - 16)
-          pem_b64 = 0
-          if (pem_kind == "CERTIFICATE") n_cert_b++
-          else n_priv_b++
-        } else {
-          end_kind = substr(tok, 10, length(tok) - 14)
-          if (pem_kind != end_kind) { pem_err = 1; break }
-          gsub(/[ \t]/, "", pre)
-          if (pre != "") {
-            if (pre ~ /^[A-Za-z0-9+\/=]+$/) pem_b64 = 1
-            else { pem_err = 1; break }
-          }
-          if (!pem_b64) { pem_err = 1; break }
-          if (end_kind == "CERTIFICATE") n_cert_e++
-          else n_priv_e++
-          pem_kind = ""
-          pem_b64 = 0
-        }
-      }
-      if (!pem_err && pem_kind != "") {
-        gsub(/[ \t]/, "", rest)
-        if (rest != "") {
-          if (rest ~ /^[A-Za-z0-9+\/=]+$/) pem_b64 = 1
-          else pem_err = 1
-        }
-      }
-    }
-    END {
-      exit !(in_tag == "" &&
-             pem_kind == "" && !pem_err &&
-             n_kb >= 1 && n_kb == n_kb_end &&
-             n_key >= 1 && n_key == n_key_end && n_key_alg >= 1 &&
-             n_cert_b >= 1 && n_cert_b == n_cert_e &&
-             n_priv_b >= 1 && n_priv_b == n_priv_e &&
-             (n_aa == 0 || n_aa == n_aa_end))
-    }
-  ' || return 1
-
-  kb_insp=$(run_kbtool inspect "$1" 2>/dev/null) || return 1
-  printf '%s\n' "$kb_insp" | (
-    RKP_INSPECT_TARGET="$1"
-    export RKP_INSPECT_TARGET
-    run_awk '
-      function skip_ws(   ch) {
-        while (pos <= slen) {
-          ch = substr(s, pos, 1)
-          if (ch == " " || ch == "\t" || ch == "\n" || ch == "\r") pos++
-          else break
-        }
-      }
-      function hex_val(c,   idx) {
-        idx = index("0123456789abcdef", tolower(c))
-        return idx - 1
-      }
-      function parse_str(   out, c, esc, k, hv, cp) {
-        if (pos > slen || substr(s, pos, 1) != "\"") { j_err = 1; return "" }
-        pos++
-        out = ""
-        while (pos <= slen) {
-          c = substr(s, pos, 1)
-          pos++
-          if (c == "\"") return out
-          if (c == "\\") {
-            if (pos > slen) { j_err = 1; return "" }
-            esc = substr(s, pos, 1)
-            pos++
-            if (esc == "\"" || esc == "\\" || esc == "/") out = out esc
-            else if (esc == "b") out = out "\b"
-            else if (esc == "f") out = out "\f"
-            else if (esc == "n") out = out "\n"
-            else if (esc == "r") out = out "\r"
-            else if (esc == "t") out = out "\t"
-            else if (esc == "u") {
-              if (pos + 3 > slen) { j_err = 1; return "" }
-              cp = 0
-              for (k = 0; k < 4; k++) {
-                hv = hex_val(substr(s, pos + k, 1))
-                if (hv < 0) { j_err = 1; return "" }
-                cp = cp * 16 + hv
-              }
-              pos += 4
-              if (cp > 0) out = out sprintf("%c", cp)
-              else { j_err = 1; return "" }
-            } else { j_err = 1; return "" }
-          } else {
-            if (c in ctrl) { j_err = 1; return "" }
-            out = out c
-          }
-        }
-        j_err = 1
-        return ""
-      }
-      function parse_lit() {
-        if (substr(s, pos, 4) == "true") { pos += 4; return "true" }
-        if (substr(s, pos, 5) == "false") { pos += 5; return "false" }
-        if (substr(s, pos, 4) == "null") { pos += 4; return "null" }
-        j_err = 1
-        return ""
-      }
-      function parse_num(   rest) {
-        rest = substr(s, pos)
-        if (match(rest, /^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?/)) {
-          pos += RLENGTH
-          return
-        }
-        j_err = 1
-      }
-      function skip_val(   c) {
-        skip_ws()
-        if (j_err || pos > slen) { j_err = 1; return }
-        c = substr(s, pos, 1)
-        if (c == "\"") parse_str()
-        else if (c == "{") skip_obj()
-        else if (c == "[") count_arr()
-        else if (c == "t" || c == "f" || c == "n") parse_lit()
-        else if (c == "-" || (c >= "0" && c <= "9")) parse_num()
-        else j_err = 1
-      }
-      function skip_obj(   first, closed) {
-        pos++
-        skip_ws()
-        if (pos <= slen && substr(s, pos, 1) == "}") { pos++; return }
-        first = 1
-        closed = 0
-        while (!j_err && pos <= slen) {
-          if (!first) {
-            if (substr(s, pos, 1) != ",") { j_err = 1; return }
-            pos++
-            skip_ws()
-          }
-          first = 0
-          parse_str()
-          if (j_err) return
-          skip_ws()
-          if (pos > slen || substr(s, pos, 1) != ":") { j_err = 1; return }
-          pos++
-          skip_val()
-          if (j_err) return
-          skip_ws()
-          if (pos <= slen && substr(s, pos, 1) == "}") { pos++; closed = 1; break }
-        }
-        if (!closed) j_err = 1
-      }
-      function count_arr(   cnt, first) {
-        pos++
-        skip_ws()
-        if (pos <= slen && substr(s, pos, 1) == "]") { pos++; return 0 }
-        cnt = 0
-        first = 1
-        while (!j_err && pos <= slen) {
-          if (!first) {
-            if (substr(s, pos, 1) != ",") { j_err = 1; return 0 }
-            pos++
-            skip_ws()
-          }
-          first = 0
-          skip_val()
-          if (j_err) return 0
-          cnt++
-          skip_ws()
-          if (pos <= slen && substr(s, pos, 1) == "]") { pos++; return cnt }
-        }
-        j_err = 1
-        return 0
-      }
-      function parse_file_obj(   first, closed, k, pval, okval, kcnt, lit) {
-        skip_ws()
-        if (pos > slen || substr(s, pos, 1) != "{") { j_err = 1; return }
-        pos++
-        skip_ws()
-        if (pos <= slen && substr(s, pos, 1) == "}") { pos++; return }
-        first = 1
-        closed = 0
-        pval = ""; okval = 0; kcnt = 0
-        while (!j_err && pos <= slen) {
-          if (!first) {
-            if (substr(s, pos, 1) != ",") { j_err = 1; return }
-            pos++
-            skip_ws()
-          }
-          first = 0
-          k = parse_str()
-          if (j_err) return
-          skip_ws()
-          if (pos > slen || substr(s, pos, 1) != ":") { j_err = 1; return }
-          pos++
-          skip_ws()
-          if (k == "path") {
-            pval = parse_str()
-          } else if (k == "ok") {
-            lit = parse_lit()
-            if (lit == "true") okval = 1
-            else if (lit == "false") okval = 0
-            else j_err = 1
-          } else if (k == "keys") {
-            if (pos > slen || substr(s, pos, 1) != "[") { j_err = 1; return }
-            kcnt = count_arr()
-          } else {
-            skip_val()
-          }
-          if (j_err) return
-          skip_ws()
-          if (pos <= slen && substr(s, pos, 1) == "}") { pos++; closed = 1; break }
-        }
-        if (!closed) { j_err = 1; return }
-        if (pval == target && okval == 1 && kcnt >= 1) matched++
-      }
-      function parse_root(   first, closed, k, ffirst, fclosed) {
-        skip_ws()
-        if (pos > slen || substr(s, pos, 1) != "{") { j_err = 1; return }
-        pos++
-        skip_ws()
-        if (pos <= slen && substr(s, pos, 1) == "}") { pos++; j_err = 1; return }
-        first = 1
-        closed = 0
-        while (!j_err && pos <= slen) {
-          if (!first) {
-            if (substr(s, pos, 1) != ",") { j_err = 1; return }
-            pos++
-            skip_ws()
-          }
-          first = 0
-          k = parse_str()
-          if (j_err) return
-          skip_ws()
-          if (pos > slen || substr(s, pos, 1) != ":") { j_err = 1; return }
-          pos++
-          skip_ws()
-          if (k == "files") {
-            if (pos > slen || substr(s, pos, 1) != "[") { j_err = 1; return }
-            pos++
-            skip_ws()
-            if (pos <= slen && substr(s, pos, 1) == "]") {
-              pos++
-            } else {
-              ffirst = 1
-              fclosed = 0
-              while (!j_err && pos <= slen) {
-                if (!ffirst) {
-                  if (substr(s, pos, 1) != ",") { j_err = 1; return }
-                  pos++
-                  skip_ws()
-                }
-                ffirst = 0
-                parse_file_obj()
-                if (j_err) return
-                file_cnt++
-                skip_ws()
-                if (pos <= slen && substr(s, pos, 1) == "]") { pos++; fclosed = 1; break }
-              }
-              if (!fclosed) { j_err = 1; return }
-            }
-          } else {
-            skip_val()
-          }
-          if (j_err) return
-          skip_ws()
-          if (pos <= slen && substr(s, pos, 1) == "}") { pos++; closed = 1; break }
-        }
-        if (!closed) j_err = 1
-      }
-      BEGIN {
-        target = ENVIRON["RKP_INSPECT_TARGET"]
-        for (i = 1; i < 32; i++) ctrl[sprintf("%c", i)] = 1
-      }
-      {
-        gsub(/\r/, "")
-        s = (NR == 1 ? $0 : s "\n" $0)
-      }
-      END {
-        slen = length(s)
-        pos = 1
-        j_err = 0
-        matched = 0
-        file_cnt = 0
-        parse_root()
-        skip_ws()
-        exit !(!j_err && pos == slen + 1 && file_cnt == 1 && matched == 1)
-      }
-    '
-  )
+  [ -f "${1:-}" ] && "$RKPCTL" keybox-wellformed "$1" &&
+    run_kbtool inspect "$1" 2>/dev/null | "$RKPCTL" inspect-ok "$1"
 }
 
 backup_strongbox_xml() {
@@ -1048,35 +346,6 @@ is_restart_protected() {
       ;;
   esac
   return 1
-}
-
-read_validated_pkgs_file() {
-  mode="$1"
-  out_file="$2"
-  shift 2
-  {
-    if [ "$#" -gt 0 ]; then
-      printf '%s\n' "$@"
-    else
-      cat
-    fi
-  } | run_awk -v mode="$mode" '
-    {
-      p = $0
-      gsub(/\r/, "", p)
-      sub(/^[ \t]+/, "", p)
-      sub(/[ \t]+$/, "", p)
-      if (p == "") next
-      if (length(p) > 192 || index(p, ".") == 0 || p ~ /^-/ ||
-          substr(p, 1, 1) == "." || substr(p, length(p), 1) == "." ||
-          index(p, "..") > 0 || p !~ /^[A-Za-z0-9._-]+$/) {
-        printf "invalid package: %s\n", p > "/dev/stderr"
-        exit 2
-      }
-      if (mode != "default" && p == "com.google.android.gms.unstable") next
-      if (!seen[p]++) print p
-    }
-  ' > "$out_file"
 }
 
 apply_conf_change() {
@@ -1206,21 +475,6 @@ green_vbstate=${green_vbstate}
 # user_green.list whitelist, resolved to "uid package" lines and capped at the
 # kernel limit of 32 entries / 4096 bytes. No-op when the feature node is absent.
 # The kernel accepts the whole list in one write at offset 0.
-rkpvb_json_escape() {
-  printf '%s' "$1" | run_awk '
-    BEGIN { ORS = "" }
-    {
-      if (NR > 1) printf "\\n"
-      s = $0
-      gsub(/\r/, "", s)
-      gsub(/\\/, "\\\\", s)
-      gsub(/"/, "\\\"", s)
-      gsub(/\t/, "\\t", s)
-      printf "%s", s
-    }
-  '
-}
-
 rkpvb_read_config_state() {
   # Returns: y | m | n | unreadable | missing | absent_key
   if [ -r "$RKPVB_CONFIG_GZ" ]; then
@@ -1604,9 +858,9 @@ rkpvb_diag_json() {
 
   printf '{\n'
   printf '  "schema_version": 1,\n'
-  printf '  "kernel_release": "%s",\n' "$(rkpvb_json_escape "$diag_krel")"
-  printf '  "kmi": "%s",\n' "$(rkpvb_json_escape "$diag_kmi")"
-  printf '  "boot_id": %s,\n' "$(if [ -n "$diag_boot_id" ]; then printf '"%s"' "$(rkpvb_json_escape "$diag_boot_id")"; else printf 'null'; fi)"
+  printf '  "kernel_release": "%s",\n' "$(json_escape "$diag_krel")"
+  printf '  "kmi": "%s",\n' "$(json_escape "$diag_kmi")"
+  printf '  "boot_id": %s,\n' "$(if [ -n "$diag_boot_id" ]; then printf '"%s"' "$(json_escape "$diag_boot_id")"; else printf 'null'; fi)"
   printf '  "source": "%s",\n' "$diag_source"
   printf '  "interface": "%s",\n' "$diag_iface"
   printf '  "writable": %s,\n' "$diag_writable"
@@ -1632,7 +886,7 @@ rkpvb_diag_json() {
   printf '    "miss_arm": %s,\n' "$diag_miss_arm"
   printf '    "brps": %s\n' "$diag_brps"
   printf '  },\n'
-  printf '  "checked_at": "%s"\n' "$(rkpvb_json_escape "$diag_checked_at")"
+  printf '  "checked_at": "%s"\n' "$(json_escape "$diag_checked_at")"
   printf '}\n'
 }
 
@@ -1645,6 +899,7 @@ rkpvb_sync() {
     return 0
   fi
   ensure_state_dir || return 1
+  rkpctl_ready || return 1
   rkpvb_pkgs_list="${RKP_RKPVB_PACKAGES_LIST:-/data/system/packages.list}"
   rkpvb_de_root="${RKP_RKPVB_DE_ROOT:-/data/user_de/0}"
   rkpvb_data_root="${RKP_RKPVB_DATA_ROOT:-/data/data}"
@@ -1752,6 +1007,12 @@ rkpvb_sync() {
 }
 
 cmd="${1:-}"
+case "$cmd" in
+  # These would mistake a parser failure for empty lists or an unknown keybox.
+  snapshot|list-pkgs|sb-generate|sb-remove|sb-restore)
+    rkpctl_ready || { echo "could not run $RKPCTL" >&2; exit 1; }
+    ;;
+esac
 case "$cmd" in
   snapshot)
     prov=$(read_state_field "provider")
@@ -1938,26 +1199,7 @@ case "$cmd" in
       exit 3
     fi
     case "$mode" in
-      default)
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove" || exit 1
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove" || exit 1
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove" || exit 1
-        ;;
-      full)
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "add" || exit 1
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove" || exit 1
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove" || exit 1
-        ;;
-      stealth)
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "add" || exit 1
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove" || exit 1
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "remove" || exit 1
-        ;;
-      keep)
-        rewrite_list_without_pkg "$KEEP_LIST" "$pkg" "add" || exit 1
-        rewrite_list_without_pkg "$FULL_LIST" "$pkg" "remove" || exit 1
-        rewrite_list_without_pkg "$STEALTH_LIST" "$pkg" "remove" || exit 1
-        ;;
+      default|full|stealth|keep) assign_mode "$mode" "$pkg" || exit 1 ;;
       *)
         echo "invalid mode: $mode" >&2
         exit 2
@@ -1970,9 +1212,9 @@ case "$cmd" in
     val="${3:-}"
     is_valid_pkg "$pkg" || { echo "invalid package: $pkg" >&2; exit 2; }
     case "$val" in
-      1|octet) rewrite_green_list "$GREEN_LIST" "$pkg" "octet" || exit 1 ;;
-      der) rewrite_green_list "$GREEN_LIST" "$pkg" "der" || exit 1 ;;
-      0|off) rewrite_green_list "$GREEN_LIST" "$pkg" "remove" || exit 1 ;;
+      1|octet) rewrite_list "$GREEN_LIST" add "" "$pkg" || exit 1 ;;
+      der) rewrite_list "$GREEN_LIST" add " der" "$pkg" || exit 1 ;;
+      0|off) rewrite_list "$GREEN_LIST" remove "" "$pkg" || exit 1 ;;
       *) echo "invalid flag: $val" >&2; exit 2 ;;
     esac
     echo "ok"
@@ -1984,47 +1226,14 @@ case "$cmd" in
       default|full|stealth|keep) ;;
       *) echo "invalid mode: $mode" >&2; exit 2 ;;
     esac
-    ensure_state_dir || exit 1
-    batch_tmp="$STATE_DIR/.batch.tmp.$$"
-    cleanup_batch() { rm -f "$batch_tmp"; }
-    trap '_rc=$?; cleanup_batch; exit "$_rc"' EXIT
-    trap 'exit 143' HUP INT TERM
-
-    if [ "$#" -ge 3 ]; then
-      shift 2
-      read_validated_pkgs_file "$mode" "$batch_tmp" "$@"
-    else
-      read_validated_pkgs_file "$mode" "$batch_tmp"
+    shift 2
+    pkgs=$("$RKPCTL" packages "$@") || exit 2
+    if [ "$mode" != "default" ]; then
+      pkgs=$(printf '%s\n' "$pkgs" | grep -vxF com.google.android.gms.unstable)
     fi
-    rc=$?
-    [ "$rc" -eq 0 ] || exit "$rc"
-
-    if [ -s "$batch_tmp" ]; then
-      case "$mode" in
-        default)
-          rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$KEEP_LIST" "remove" "$batch_tmp" || exit 1
-          ;;
-        full)
-          rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$KEEP_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$FULL_LIST" "add" "$batch_tmp" || exit 1
-          ;;
-        stealth)
-          rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$KEEP_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$STEALTH_LIST" "add" "$batch_tmp" || exit 1
-          ;;
-        keep)
-          rewrite_list_batch "$FULL_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$STEALTH_LIST" "remove" "$batch_tmp" || exit 1
-          rewrite_list_batch "$KEEP_LIST" "add" "$batch_tmp" || exit 1
-          ;;
-      esac
-    fi
-    rm -f "$batch_tmp"
-    trap - EXIT HUP INT TERM
+    # Validated names contain no whitespace or glob characters.
+    # shellcheck disable=SC2086
+    [ -z "$pkgs" ] || assign_mode "$mode" $pkgs || exit 1
     ;;
 
   set-conf)
@@ -2112,26 +1321,13 @@ case "$cmd" in
       echo "am command unavailable" >&2
       exit 1
     fi
-    ensure_state_dir || exit 1
-    batch_tmp="$STATE_DIR/.batch.tmp.$$"
-    cleanup_restart() { rm -f "$batch_tmp"; }
-    trap '_rc=$?; cleanup_restart; exit "$_rc"' EXIT
-    trap 'exit 143' HUP INT TERM
-
-    if [ "$#" -ge 2 ]; then
-      shift 1
-      read_validated_pkgs_file "default" "$batch_tmp" "$@"
-    else
-      read_validated_pkgs_file "default" "$batch_tmp"
-    fi
-    rc=$?
-    [ "$rc" -eq 0 ] || exit "$rc"
+    shift
+    pkgs=$("$RKPCTL" packages "$@") || exit 2
 
     stopped=0
     skipped=0
     failed_pkgs=""
-    while IFS= read -r pkg || [ -n "$pkg" ]; do
-      [ -n "$pkg" ] || continue
+    for pkg in $pkgs; do
       if is_restart_protected "$pkg"; then
         skipped=$((skipped + 1))
         continue
@@ -2141,10 +1337,7 @@ case "$cmd" in
       else
         failed_pkgs="${failed_pkgs} ${pkg}"
       fi
-    done < "$batch_tmp"
-
-    rm -f "$batch_tmp"
-    trap - EXIT HUP INT TERM
+    done
     printf 'stopped=%d skipped=%d\n' "$stopped" "$skipped"
     for fpkg in $failed_pkgs; do
       printf 'failed=%s\n' "$fpkg"

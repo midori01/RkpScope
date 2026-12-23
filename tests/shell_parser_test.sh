@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/tests/rkpctl_env.sh"
 . "$ROOT/src/shell/asn1_rkp.sh"
 BUSYBOX_BIN=""
 
@@ -551,6 +552,32 @@ rm -f "$TMP/pfs/omk/keybox.xml"
 dry_out="$(PATH="$TMP/pfs/bin:$PATH" sh "$TMP/pfs/mod/post-fs-data.sh" --dry-run)"
 printf '%s\n' "$dry_out" | grep -q "Keystore provider : none" || { echo "FAIL: A6 removed TrickyStore leaked into legacy probe" >&2; exit 1; }
 mkdir -p "$TMP/pfs/modules/oh_my_keymint"
+
+# Without a working rkpctl nothing is touched: not the props, not OMK, not the saved state
+# (none = missing, half = every command fails after a good check, omk = reading OMK fails)
+for rk_kind in none half omk; do
+  mkdir -p "$TMP/rk/$rk_kind"
+done
+printf '#!/bin/sh\n[ "$1" = check ]\n' > "$TMP/rk/half/rkpctl"
+printf '#!/bin/sh\n[ "$1" != omk-mfr ] || exit 126\nexec "%s" "$@"\n' "$RKP_RKPCTL" > "$TMP/rk/omk/rkpctl"
+chmod +x "$TMP/rk/half/rkpctl" "$TMP/rk/omk/rkpctl"
+for rk_case in "none" "none --hot-apply" "half" "half --hot-apply" "omk --hot-apply"; do
+  rk_kind="${rk_case%% *}"
+  rk_arg="${rk_case#"$rk_kind"}"
+  rk_arg="${rk_arg# }"
+  reset_pfs
+  printf 'active=1\nrkp_mfr=Xiaomi\nstock_mfr=Google\n' > "$TMP/pfs/state/runtime.state"
+  cp "$TMP/pfs/state/runtime.state" "$TMP/pfs/runtime.orig"
+  cp "$TMP/pfs/omk/config.toml" "$TMP/pfs/config.orig"
+  rc=0
+  RKP_RKPCTL="$TMP/rk/$rk_kind/rkpctl" PATH="$TMP/pfs/bin:$PATH" sh "$TMP/pfs/mod/post-fs-data.sh" $rk_arg >/dev/null 2>&1 || rc=$?
+  [ "$rc" -eq "$([ -z "$rk_arg" ]; echo $?)" ] || { echo "FAIL: broken rkpctl ($rk_case) exit $rc" >&2; exit 1; }
+  [ ! -f "$TMP/pfs/resetprop_calls.log" ] || { echo "FAIL: broken rkpctl ($rk_case) ran resetprop" >&2; exit 1; }
+  cmp -s "$TMP/pfs/state/runtime.state" "$TMP/pfs/runtime.orig" || { echo "FAIL: broken rkpctl ($rk_case) changed runtime.state" >&2; exit 1; }
+  cmp -s "$TMP/pfs/omk/config.toml" "$TMP/pfs/config.orig" || { echo "FAIL: broken rkpctl ($rk_case) changed config.toml" >&2; exit 1; }
+  [ ! -f "$TMP/pfs/state/real_omk_mfr" ] || { echo "FAIL: broken rkpctl ($rk_case) left a backup" >&2; exit 1; }
+  grep -q "^Failed:" "$TMP/pfs/mod/status.log" || { echo "FAIL: broken rkpctl ($rk_case) status.log" >&2; exit 1; }
+done
 
 # A1: --hot-apply + OMK_STATE=failed -> no resetprop, no state writes, remove created real_omk_mfr, exit 1
 reset_pfs

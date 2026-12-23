@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.14.0
+
+- Moved keybox, certificate, OMK config, scope, and package list handling from separate awk, C++, and Java implementations into one dependency-free Rust library, shared by the shell scripts (through the new `bin/rkpctl`) and the Zygisk companion. If `rkpctl` cannot run, boot alignment and Hot Apply stop without changing anything.
+- `kbtool.jar` now only downloads the revocation list and generates the local StrongBox keybox; certificate inspection no longer starts a Java process.
+- Fixed the WebUI misreading the OMK scope when `injector.toml` uses quoted keys or table names.
+- Refreshed the WebUI: calmer surfaces and badges, real switches, animated tabs, sheet, and toasts, a pinned search row, automatic loading while scrolling, loading placeholders, and per-tab scroll positions. The app sheet closes with the back gesture or by dragging it down, unchanged app rows no longer reload their icons, and the chosen language is remembered.
+- Fixed the **DER** Green RKP mode staying selectable on kernels with fewer than 5 hardware breakpoint slots.
+
 ## 1.13.3
 
 - Fixed `v1.13.2` triggering the StrongBox anti-bootloop rollback on HIDL devices (such as Samsung SM8350): removed overlay/whiteout creation under `bin/hw` and `etc/init` so the module overlay stays strictly within `etc/permissions` and `etc/vintf` XML files (matching AIDL), while keeping sibling SKU VINTF manifest filtering and hiding `*strongbox*` HAL binaries and init `.rc` files safely via `ksu_susfs add_sus_path`.

@@ -43,9 +43,9 @@ WebUI のアプリ別選択肢:
 ## Keybox タブ
 
 - **有効な keybox**: 有効な Keystore プロバイダ（`Oh My Keymint` / `TrickyStore` / `TEESimulator`）、`keybox_path`、および検出された RKP `map[3]` メーカー名（非 RKP やメーカー不明の状態を含む）を表示します。
-- **証明書一覧と有効期限**: `kbtool.jar` により有効な keybox（および OMK の `keybox_strongbox.xml` がある場合も対象）を検査し、各鍵（`ecdsa` / `rsa`）の証明書チェーン（リーフ Subject・シリアル・発行者・有効期間）を表示します。チェーンの有効期限はチェーン内でもっとも早い証明書の期限から算出され、残り日数とともに色分け表示されます（7 日以内で黄、3 日以内または期限切れで赤、有効期間前の証明書には警告バッジを表示）。また、各チェーンの RKP プロビジョニング情報（メーカー・ビルド承認・パッチレベル・プロビジョニング時のブート検証状態）も表示し、ブート検証状態が `green` 以外の状態でプロビジョニングされた keybox には警告を表示します。
+- **証明書一覧と有効期限**: `rkpctl` により有効な keybox（および OMK の `keybox_strongbox.xml` がある場合も対象）を検査し、各鍵（`ecdsa` / `rsa`）の証明書チェーン（リーフ Subject・シリアル・発行者・有効期間）を表示します。チェーンの有効期限はチェーン内でもっとも早い証明書の期限から算出され、残り日数とともに色分け表示されます（7 日以内で黄、3 日以内または期限切れで赤、有効期間前の証明書には警告バッジを表示）。また、各チェーンの RKP プロビジョニング情報（メーカー・ビルド承認・パッチレベル・プロビジョニング時のブート検証状態）も表示し、ブート検証状態が `green` 以外の状態でプロビジョニングされた keybox には警告を表示します。
 - **失効チェック**: 手動実行専用で、**失効チェック**をタップしたときのみ動作します（ブート時やタブ表示時には通信しません）。HTTPS で Google の構成証明失効リスト（`https://android.googleapis.com/attestation/status`）を取得し、有効な keybox と StrongBox keybox 内の全証明書シリアルを照合します（ローカル生成の `DeviceID="strongbox-local"` チェーンはスキップ）。直近で成功した結果は対象ファイルの SHA-256 ハッシュとともに `/data/adb/rkp_scope/revocation.last` へ保存され、keybox ファイルが変更されるまで表示されます。Google の公開失効リストに対してシリアルを照合するのみであり、一致なしでも keybox が未失効・有効であることを保証するものではありません。
-- **対応環境**: Keybox 証明書関連機能には Android 8.0 以上（`kbtool` は API 26 対応）が必要です。
+- **対応環境**: Keybox 証明書関連機能には Android 8.0 以上が必要です。
 
 ### StrongBox の無効化
 
@@ -96,7 +96,7 @@ keybox のメーカーを切り替えた場合、プロバイダ側で旧 keybox
 ## 動作アーキテクチャ
 
 - **`post-fs-data.sh` / `asn1_rkp.sh`（ブート時同期）**
-  - 有効な Keystore プロバイダ（Oh My Keymint / TrickyStore / TEESimulator）を検出し、ITU-T X.690 準拠の ASN.1 DER 構造パーサと RFC 8949 CBOR デコーダを用いて証明書拡張から `map[3]` のメーカー名を取得します。
+  - 有効な Keystore プロバイダ（Oh My Keymint / TrickyStore / TEESimulator）を検出し、ITU-T X.690 準拠の DER 構造パーサと RFC 8949 CBOR デコーダを備えた Rust 製ツール `rkpctl` で証明書拡張から `map[3]` のメーカー名を取得します。`rkpctl` を実行できない場合は何も変更しません。
   - `/data/adb/rkp_scope/boot.state` にカーネルのブート ID と Zygote 起動時のメーカー名を記録します。純正メーカー名はブートごとに一度だけ取得し、再適用（Hot Apply）時の上書きを防ぎます。
   - `resetprop -n` でグローバルプロパティを更新する前に、OMK `config.toml` のパーミッション（`0660`）・所有者（`1017:1017`）・SELinux コンテキストを維持したまま `[device].manufacturer` をアトミックに更新し（即時適用でプロパティ反映に失敗した場合は OMK の変更をロールバック）、`/data/adb/rkp_scope/runtime.state` と `scope.rules` を生成します。
 - **Zygisk Companion / プロパティフック（`arm64-v8a.so`）**
@@ -119,15 +119,24 @@ keybox のメーカーを切り替えた場合、プロバイダ側で旧 keybox
 - `.align.lock`: ブート時の整合処理、即時適用（Hot Apply）、設定変更、および StrongBox 操作の重複実行を防ぐための `flock` ロックファイル。
 - `companion.log` *（`debug=1` 時のみ出力）*: Companion の判定ログ（最大 256 KiB でローテーション）。
 
+## ソース構成
+
+- `rust/core`: DER / CBOR 証明書解析、OMK 設定、スコープとパッケージリストの規則、復元ポリシー（外部依存・`unsafe` なし）。
+- `rust/rkpctl`: シェルスクリプトから呼び出すコマンドラインツール（`bin/rkpctl`）。証明書の検査と失効照合も担当します。
+- `rust/companion`: 同じ規則を Zygisk Companion へ提供します。
+- `src/native`: Zygisk エントリポイント、PLT フック、StrongBox 補助ツール（C / C++）。
+- `src/kbtool`: Android の TLS と鍵生成が必要な、失効リストの取得とローカル StrongBox keybox の生成（Java）。
+- `src/shell`・`src/webroot`: ブート処理、WebUI バックエンド、WebUI。
+
 ## ビルドとテスト
 
-Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubuntu-24.04` CI を含む）および実機 Termux の Clang + `lld` ビルドの両方に対応しています。`kbtool.jar` のビルドには **JDK**（`javac`）と **`d8`**（`PATH` または `$ANDROID_HOME/build-tools` 配下）が必要で、テストの実行には `java`・`openssl`・`python3` も使用します。
+Android NDK によるクロスビルド（`.github/workflows/build.yml` の `ubuntu-24.04` CI を含む）および実機 Termux の Clang + `lld` ビルドの両方に対応しています。ビルドには **Rust**（クロスビルド時は `aarch64-linux-android` ターゲットも必要）、`kbtool.jar` のビルドには **JDK**（`javac`）と **`d8`**（`PATH` または `$ANDROID_HOME/build-tools` 配下）が必要で、テストの実行には `java`・`openssl`・`python3` も使用します。
 
 ```sh
 bash build.sh
 ```
 
-実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、シェルの ASN.1 DER / CBOR パーサテスト（`tests/shell_parser_test.sh`）、WebUI 制御スクリプトのテスト（`tests/webui_ctrl_test.sh`）、`kbtool` テスト（`tests/kbtool_test.sh`）、シェル・JS の構文チェック、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`kbtool.jar` を含む `dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
+実行すると、C++ ユニットテスト（`tests/native_policy_test.cpp`）、ブート処理と OMK 編集のテスト（`tests/shell_parser_test.sh`）、共通パーサケース（`tests/parser_cases_test.sh`）、WebUI 制御スクリプトのテスト（`tests/webui_ctrl_test.sh`）、`kbtool` テスト（`tests/kbtool_test.sh`）、シェル・JS の構文チェック、共有ライブラリの ABI 監査（`libdl.so` / `libm.so` / `libc.so` 以外の依存禁止）、および実機での `dlopen(RTLD_NOW)` 検証が行われ、`rkpctl` と `kbtool.jar` を含む `dist/RKP-Scope-<version>.zip` と `.sha256` が生成されます。また `v*` タグの push により GitHub Actions 上で自動ビルドおよび GitHub Release の公開が実行されます。
 
 ## 謝辞
 

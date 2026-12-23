@@ -13,13 +13,16 @@ STAGE_DIR="build/stage"
 rm -rf "$STAGE_DIR"
 mkdir -p build dist "$STAGE_DIR/zygisk" "$STAGE_DIR/bin" "$STAGE_DIR/lib"
 
-# 1. Host / device unit tests (C++ policy engine and POSIX shell DER/CBOR parser)
+# 1. Host / device unit tests
 HOST_CXX="${CXX:-$(command -v clang++ || command -v g++)}"
+ROOT="$PWD"
+. tests/rkpctl_env.sh
 "$HOST_CXX" -std=c++17 -Wall -Wextra -Werror -O2 \
     -Isrc/native/include \
-    tests/native_policy_test.cpp -o build/native_policy_test
+    tests/native_policy_test.cpp "$RKP_POLICY_LIB" -o build/native_policy_test
 ./build/native_policy_test
 bash tests/shell_parser_test.sh
+bash tests/parser_cases_test.sh
 bash tests/webui_ctrl_test.sh
 
 JAVAC_BIN="$(command -v javac || true)"
@@ -103,6 +106,37 @@ TERMUX_LIB="${PREFIX:-/data/data/com.termux/files/usr}/lib"
 READELF_BIN="$(command -v llvm-readelf || true)"
 NM_BIN="$(command -v llvm-nm || true)"
 
+# 3a. Rust parsers: rkpctl for the shell scripts, a static library for Zygisk
+RUST_TARGET=aarch64-linux-android
+RUST_OUT="build/rust-android/$RUST_TARGET/release"
+rust_flags="-Clink-arg=-Wl,-z,max-page-size=16384"
+if [ -n "$NDK_ROOT" ]; then
+    HOST_TAG="$(ls -1 "$NDK_ROOT/toolchains/llvm/prebuilt" | head -n 1)"
+    rust_linker="$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin/aarch64-linux-android24-clang"
+else
+    # Termux's clang adds a RUNPATH to its own prefix, which must not ship.
+    # The linker runs it without termux-exec, so /usr/bin/env would not resolve.
+    printf '#!%s\n' "$(command -v bash)" > build/ld-no-rpath
+    cat >> build/ld-no-rpath <<'EOF'
+args=()
+for arg in "$@"; do
+    case "$arg" in
+        -rpath=*) ;;
+        *) args+=("$arg") ;;
+    esac
+done
+exec ld.lld "${args[@]}"
+EOF
+    chmod +x build/ld-no-rpath
+    rust_linker=clang
+    rust_flags="$rust_flags"$'\x1f'"-Clink-arg=--ld-path=$PWD/build/ld-no-rpath"
+fi
+CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$rust_linker" \
+CARGO_ENCODED_RUSTFLAGS="$rust_flags" \
+    cargo build --release --locked --manifest-path rust/Cargo.toml \
+    --target "$RUST_TARGET" --target-dir build/rust-android -p rkpctl -p rkp-companion
+cp "$RUST_OUT/rkpctl" "$STAGE_DIR/bin/rkpctl"
+
 if [ -n "$NDK_ROOT" ]; then
     HOST_TAG="$(ls -1 "$NDK_ROOT/toolchains/llvm/prebuilt" | head -n 1)"
     TC_BIN="$NDK_ROOT/toolchains/llvm/prebuilt/$HOST_TAG/bin"
@@ -120,8 +154,8 @@ if [ -n "$NDK_ROOT" ]; then
         -Isrc/native/include \
         -shared \
         -Wl,--gc-sections -Wl,--no-undefined -Wl,-z,now -Wl,-z,relro -Wl,-z,max-page-size=16384 -s \
-        src/native/zygisk_entry.cpp \
-        -ldl -lm -lc \
+        src/native/zygisk_entry.cpp "$RUST_OUT/librkp_companion.a" \
+        -Wl,--exclude-libs,ALL -ldl -lm -lc \
         -o "$STAGE_DIR/zygisk/arm64-v8a.so"
     "$TARGET_CC" -shared -fPIC -O2 -fvisibility=hidden -Wl,-soname,libomk_nosb.so \
         -Wl,-z,max-page-size=16384 -s src/native/strongbox/omk_nosb.c -ldl \
@@ -143,7 +177,7 @@ elif [ -f "$TERMUX_LIB/crtbegin_so.o" ] && [ -d /system/lib64 ]; then
         -shared --gc-sections -s --no-undefined \
         -z now -z relro -z max-page-size=16384 \
         "$TERMUX_LIB/crtbegin_so.o" \
-        build/zygisk_entry.o \
+        build/zygisk_entry.o "$RUST_OUT/librkp_companion.a" --exclude-libs ALL \
         "$clang_rt" \
         "$TERMUX_LIB/crtend_so.o" \
         -L/system/lib64 -ldl -lm -lc \
@@ -192,7 +226,7 @@ exports="$("$NM_BIN" -D --defined-only "$STAGE_DIR/zygisk/arm64-v8a.so")"
 printf '%s\n' "$exports" | grep -q "zygisk_module_entry" || { echo "Missing zygisk_module_entry" >&2; exit 1; }
 printf '%s\n' "$exports" | grep -q "zygisk_companion_entry" || { echo "Missing zygisk_companion_entry" >&2; exit 1; }
 
-for helper in "$STAGE_DIR/lib/libomk_nosb.so" "$STAGE_DIR/bin/omk_db_clean"; do
+for helper in "$STAGE_DIR/lib/libomk_nosb.so" "$STAGE_DIR/bin/omk_db_clean" "$STAGE_DIR/bin/rkpctl"; do
     dyn="$("$READELF_BIN" -d "$helper")"
     needed="$(printf '%s\n' "$dyn" | grep NEEDED)"
     printf '%s DT_NEEDED:\n%s\n' "${helper##*/}" "$needed"
@@ -272,6 +306,7 @@ chmod 0755 \
     "$STAGE_DIR/post-mount.sh" \
     "$STAGE_DIR/boot-completed.sh" \
     "$STAGE_DIR/bin/omk_db_clean" \
+    "$STAGE_DIR/bin/rkpctl" \
     "$STAGE_DIR/service.sh" \
     "$STAGE_DIR/action.sh" \
     "$STAGE_DIR/uninstall.sh" \

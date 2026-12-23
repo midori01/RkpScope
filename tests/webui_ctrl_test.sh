@@ -4,6 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
+. "$ROOT/tests/rkpctl_env.sh"
 
 mkdir -p "$TMP/mod" "$TMP/state" "$TMP/omk" "$TMP/omk_mod" "$TMP/bin" "$TMP/meta"
 cp "$ROOT/src/shell/asn1_rkp.sh" "$TMP/mod/"
@@ -2107,5 +2108,12 @@ PATH="$TMP/bin:$PATH" \
   sh "$TMP/mod/webui_ctrl.sh" green-set com.chunqiunativecheck 0 >/dev/null
 ! grep -q 'com.chunqiunativecheck' "$TMP/state/user_green.list" || { echo "FAIL: green-set 0 did not remove der entry" >&2; exit 1; }
 echo "PASS: per-app green modes"
+
+# Without rkpctl, lists must not look empty and keyboxes must not be judged
+for broken_cmd in snapshot list-pkgs sb-generate sb-remove sb-restore; do
+  rc=0
+  err="$(RKP_RKPCTL="$TMP/none/rkpctl" ctrl "$broken_cmd" 2>&1)" || rc=$?
+  [ "$rc" -eq 1 ] && [ "$err" = "could not run $TMP/none/rkpctl" ] || { echo "FAIL: $broken_cmd without rkpctl: rc=$rc $err" >&2; exit 1; }
+done
 
 echo "PASS: webui_ctrl_test"
