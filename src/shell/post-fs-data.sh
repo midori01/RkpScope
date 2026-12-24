@@ -202,6 +202,10 @@ ${gms_block}"
 set_module_description() {
   [ -f "$MODPROP" ] || return 0
   new_desc="$1"
+  # status.log keeps the details in parentheses.
+  case "$new_desc" in
+    "Failed: "*) new_desc="❌ Failed · ${new_desc#Failed: }"; new_desc=${new_desc%%" ("*} ;;
+  esac
   tmp="${MODPROP}.tmp.$$"
   if run_awk -v d="$new_desc" '
     BEGIN { done = 0 }
@@ -670,7 +674,11 @@ $cur_m
   msg="Inactive: no RKP map[3] manufacturer found (provider=${KEYBOX_LABEL:-none}, keybox=${KEYBOX_PATH:-none})"
   write_file_atomic "$STATUS_LOG" "$msg
 " 0644
-  set_module_description "$msg"
+  if [ -n "$KEYBOX_PATH" ]; then
+    set_module_description "💤 Inactive · No RKP manufacturer in the $KEYBOX_LABEL keybox"
+  else
+    set_module_description "💤 Inactive · No keybox found"
+  fi
   if [ "$1" = "--hot-apply" ]; then
     echo "$msg"
     if is_valid_mfr "$SAVED_STOCK_MFR"; then
@@ -901,12 +909,17 @@ fi
 
 if [ "$OMK_STATE" = "failed" ]; then
   msg=$(omk_failed_status_msg)
+  desc="$msg"
 else
+  covered=""
+  [ "$GMS_STATE" = "off" ] || covered="GMS"
+  [ "$PIX_COUNT" = "0" ] || covered="${covered:+$covered and }Pixel apps"
+  desc="✅ $KEYBOX_MFR · $KEYBOX_LABEL${covered:+ · Protecting $covered}"
   msg="Active: mfr=$KEYBOX_MFR ($KEYBOX_LABEL, OMK=$OMK_STATE, GMS=$GMS_STATE, PixelCamera=$CAM_STATE, PixelApps=${PIX_COUNT:-0})"
 fi
 write_file_atomic "$STATUS_LOG" "$msg
 " 0644
-set_module_description "$msg"
+set_module_description "$desc"
 
 if [ "$1" = "--hot-apply" ]; then
   echo "$msg"

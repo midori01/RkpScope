@@ -106,6 +106,7 @@ same "apply prop" "$(prop manufacturer)" Xiaomi
 has "$CFG" $'manufacturer = "Xiaomi" # c\r' "apply"
 has "$STATE/runtime.state" active=1 "apply"
 has "$STATE/real_omk_mfr" Google "apply"
+has "$TMP/mod/module.prop" "description=✅ Xiaomi · Oh My Keymint · Protecting GMS and Pixel apps" "apply"
 no_leftovers "apply"
 keybox "$PLAIN_CERT" > "$D/omk/keybox.xml"
 run apply --hot-apply
@@ -113,6 +114,7 @@ same "undo exit" "$rc" 0
 same "undo prop" "$(prop manufacturer)" Google
 has "$CFG" $'manufacturer = "Google" # c\r' "undo"
 has "$STATE/runtime.state" active=0 "undo"
+has "$TMP/mod/module.prop" "description=💤 Inactive · No RKP manufacturer in the Oh My Keymint keybox" "undo"
 [ ! -e "$STATE/real_omk_mfr" ] || fail "undo kept the backup"
 
 # 2. A failing Hot Apply changes nothing and says so
@@ -176,6 +178,7 @@ run apply
 same "boot without [device]: exit" "$rc" 0
 same "boot without [device]: prop" "$(prop manufacturer)" Xiaomi
 [[ "$(cat "$TMP/mod/status.log")" == "Failed: could not sync OMK"* ]] || fail "boot without [device]: not reported"
+has "$TMP/mod/module.prop" "description=❌ Failed · could not sync OMK config.toml to 'Xiaomi'" "boot without [device]"
 
 }
 
@@ -230,6 +233,57 @@ unset SH
 }
 
 part_restore() {
+# Updating a running module: the WebUI and scripts at once, the rest after a reboot
+setup applied
+echo boot-1 > "$STATE/boot.state"
+live="$D/adb/modules/rkp_scope"; new="$TMP/new"
+for dir in "$live" "$new"; do
+  mkdir -p "$dir"/{webroot,zygisk,bin,lib,lkm}
+  for f in webroot/{index.html,styles.css,app.js} {asn1_rkp,webui_ctrl,post-fs-data,strongbox_off,action,uninstall}.sh \
+    bin/{rkpctl,omk_db_clean} kbtool.jar {detectors,user_green}.list zygisk/arm64-v8a.so lib/libomk_nosb.so module.prop; do
+    echo "${dir##*/}" > "$dir/$f"
+  done
+done
+echo rkp_scope > "$live/lkm/dropped.ko"
+rmdir "$new/lkm"
+contents() { (cd "$live" && find . -type f -exec grep -H . {} + | sort); }
+sed "s|/data/adb/rkp_scope|$STATE|g; s|/data/adb/|$D/adb/|g; s|/proc/sys/kernel/random/boot_id|$D/boot_id|g" \
+  "$ROOT/src/shell/customize.sh" > "$TMP/customize.sh"
+update() {
+  env PATH="$TMP/bin:$PATH" ARCH=arm64 BOOTMODE=true MODPATH="$new" KSU_HAS_HOT_INSTALL=true sh -c '
+    set_perm() { :; }; set_perm_recursive() { :; }; ui_print() { echo "$*"; }
+    . "$1"; echo "hot=${MODULE_HOT_INSTALL_REQUEST:-}"' _ "$TMP/customize.sh" 2>/dev/null
+}
+before="$(contents)"
+for fault in 'cp */.update/post-fs-data.sh' 'mv */webui_ctrl.sh' 'mv */rkp_scope/action.sh'; do
+  fail_at ${fault% *} "${fault#* }"
+  run update
+  same "update, $fault: message" "$(tail -n 2 <<<"$out")" $'- Reboot to activate RKP Scope.\nhot='
+  same "update, $fault: files" "$(contents)" "$before"
+  clear_faults
+done
+mv "$new/webroot/app.js" "$new/none"
+run update
+same "update, incomplete: files" "$(contents)" "$before"
+mv "$new/none" "$new/webroot/app.js"
+run update
+same "update: message" "$(tail -n 2 <<<"$out")" $'- The new WebUI is ready now. Reboot to finish the update.\nhot='
+same "update: kept until the reboot" "$(contents | grep -v ':new$')" \
+  $'./bin/omk_db_clean:rkp_scope\n./lib/libomk_nosb.so:rkp_scope\n./module.prop:rkp_scope\n./zygisk/arm64-v8a.so:rkp_scope'
+same "update: new files" "$(contents | grep -c ':new$')" 13
+[ ! -e "$live/.update" ] && [ ! -e "$live/.old" ] || fail "update left temporary files"
+cp "$new/zygisk/arm64-v8a.so" "$live/zygisk/"
+run update
+same "update: same library" "$(tail -n 1 <<<"$out")" hot=true
+mkdir "$live/system"
+echo old > "$live/webui_ctrl.sh"
+run update
+same "update: StrongBox disabled" "$(tail -n 1 <<<"$out") $(cat "$live/webui_ctrl.sh")" "hot= new"
+echo boot-2 > "$D/boot_id"
+echo old > "$live/webui_ctrl.sh"
+run update
+same "update: module not started in this boot" "$(cat "$live/webui_ctrl.sh")" old
+
 # 5. If even the rollback fails, the original config stays available
 setup stock
 cp "$CFG" "$TMP/config.orig"

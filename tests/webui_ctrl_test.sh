@@ -81,21 +81,21 @@ no_leftovers() {
     fail "$1 left temporary files"
 }
 
-# 1. Settings: sync_omk, spoof_vendor, debug, green_vbstate
+# 1. Settings: sync_omk, spoof_vendor, debug
 ok patch-conf debug=1
-same "patch-conf" "$(conf)" 1011
+same "patch-conf" "$(conf)" 101
 ok patch-conf sync_omk=0 spoof_vendor=1
-same "patch-conf keeps the rest" "$(conf)" 0111
+same "patch-conf keeps the rest" "$(conf)" 011
 for bad in "patch-conf" "patch-conf foo=1" "patch-conf debug=2" "set-conf 1 0" "set-conf 1 0 9"; do
   refused 2 $bad
 done
-same "bad settings" "$(conf)" 0111
+same "bad settings" "$(conf)" 011
 ok set-conf 1 0 0
-same "set-conf" "$(conf)" 1001
+same "set-conf" "$(conf)" 100
 : > "$TMP/fail_apply"
 for change in "patch-conf debug=1" "set-conf 0 1 1" reset-conf; do
   refused 7 $change
-  same "failed $change" "$(conf)" 1001
+  same "failed $change" "$(conf)" 100
   [[ "$out" == "Settings were not changed: Failed: test"* ]] || fail "failed $change says: $out"
 done
 rm "$STATE/user.conf"
@@ -138,9 +138,9 @@ CASES
 printf 'com.x\r\n\ncom.y\n' | ctrl set-apps keep
 same "set-apps from stdin" "$(tr '\n' , < "$STATE/user_keep.list")" com.x,com.y,
 rm "$STATE"/user_*.list
-same "list-pkgs without -U" "$(ctrl list-pkgs)" $'com.system\t1\t\t0\ncom.user\t0\t\t0'
+same "list-pkgs without -U" "$(ctrl list-pkgs)" $'com.system\t1\t\ncom.user\t0\t'
 : > "$TMP/pm_uids"
-same "list-pkgs" "$(ctrl list-pkgs)" $'com.system\t1\t10200\t0\ncom.user\t0\t10200\t0'
+same "list-pkgs" "$(ctrl list-pkgs)" $'com.system\t1\t10200\ncom.user\t0\t10200'
 ok restart-apps com.a com.android.systemui com.google.android.gms com.midori.supermanager com.fails
 same "restart-apps" "$out" $'stopped=1 skipped=3\nfailed=com.fails'
 
@@ -299,9 +299,12 @@ same "green-set syncs" "$(targets)" $'10201 com.duck\n10203 com.other der'
 for i in {1..40}; do echo "com.n$i" >> "$STATE/user_green.list"; echo "com.n$i $((11000 + i))" >> "$K/packages.list"; done
 ok rkpvb-sync
 same "rkpvb-sync limit" "$(targets | wc -l)" 32
-ok patch-conf green_vbstate=0
-same "green_vbstate=0" "$(cat "$K/enable"; targets)" 0
-rm "$STATE/user.conf" "$K/targets"
+echo com.duck > "$STATE/user_green.list"
+ok green-set com.duck 0
+same "green-set without apps turns it off" "$(cat "$K/enable"; targets)" 0
+[ -f "$STATE/user_green.list" ] || fail "an empty green list would bring back the defaults"
+echo com.duck > "$STATE/user_green.list"
+rm "$K/targets"
 ok rkpvb-sync
 [ ! -e "$K/targets" ] || fail "rkpvb-sync created the kernel node"
 
@@ -332,12 +335,26 @@ fake rmmod <<<'exit 1'
 : > "$TMP/mod/lkm/rkpvb-android16-6.12.ko"
 echo 'rkpvb 1 0 - Live 0x0' > "$K/modules"
 rm -f "$K/status" "$K/config.gz"
+echo first-boot > "$K/boot_id"
 ok rkpvb-load-lkm
 same "load" "$out $(cat "$TMP/inserted")" "loaded rkpvb-android16-6.12.ko rkpvb-android16-6.12.ko"
 [ -f "$STATE/rkpvb_lkm_autoload" ] || fail "load did not enable autoload"
+mv "$K/boot_id" "$K/no_boot_id"
+run ctrl rkpvb-unload-lkm
+same "unload without a boot id" "$rc $(ls "$STATE/rkpvb_lkm_autoload")" "1 $STATE/rkpvb_lkm_autoload"
+mv "$K/no_boot_id" "$K/boot_id"
 ok rkpvb-unload-lkm
 same "unload" "$out $(cat "$K/enable")" "disabled_until_reboot 0"
 [ ! -f "$STATE/rkpvb_lkm_autoload" ] || fail "unload kept autoload"
+ok patch-conf debug=1
+ok green-set com.other octet
+same "settings after unload" "$(cat "$K/enable"; targets)" 0
+ok rkpvb-load-lkm
+same "enabled again" "$(cat "$K/enable")" 1
+ok rkpvb-unload-lkm
+echo next-boot > "$K/boot_id"
+ok rkpvb-sync
+same "loaded by hand after a reboot" "$(cat "$K/enable")" 1
 echo new-boot > "$K/boot_id"
 for previous in none old-boot; do
   rm -f "$K/status" "$TMP/inserted"

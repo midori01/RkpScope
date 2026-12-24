@@ -62,16 +62,55 @@ run_sh "$MODPATH/post-fs-data.sh" --dry-run | while IFS= read -r ln; do
 done
 
 LIVE_MODPATH="/data/adb/modules/rkp_scope"
-if [ "${KSU_HAS_HOT_INSTALL:-}" = "true" ] && [ "${BOOTMODE:-false}" = "true" ] &&
-   [ -d "$LIVE_MODPATH" ] && [ ! -f "$LIVE_MODPATH/disable" ] &&
-   [ ! -f "$LIVE_MODPATH/remove" ] && [ -f "$LIVE_MODPATH/zygisk/arm64-v8a.so" ] &&
-   cmp -s "$LIVE_MODPATH/zygisk/arm64-v8a.so" "$MODPATH/zygisk/arm64-v8a.so" &&
-   [ ! -d "$LIVE_MODPATH/system" ] &&
+
+# Puts the new WebUI and the scripts it calls into the running module. The
+# native library and the StrongBox overlay stay as they are until the reboot.
+refresh_live_module() (
+  staged="$LIVE_MODPATH/.update"
+  old="$LIVE_MODPATH/.old"
+  items="webroot lkm bin/rkpctl kbtool.jar asn1_rkp.sh webui_ctrl.sh post-fs-data.sh
+    strongbox_off.sh action.sh uninstall.sh detectors.list user_green.list"
+  cd "$MODPATH" && [ -s webroot/index.html ] && [ -s webroot/styles.css ] && [ -s webroot/app.js ] || exit 1
+  rm -rf "$staged" "$old"
+  mkdir -p "$staged/bin" "$old/bin" "$LIVE_MODPATH/bin" || exit 1
+  rc=0
+  for i in $items; do
+    if [ "$i" = lkm ] && [ ! -d lkm ]; then
+      mkdir "$staged/lkm"
+    else
+      cp -pR "$i" "$staged/$i"
+    fi && { [ ! -e "$LIVE_MODPATH/$i" ] || cp -pR "$LIVE_MODPATH/$i" "$old/$i"; } || { rc=1; break; }
+  done
+  if [ "$rc" = 0 ]; then
+    for i in $items; do
+      { [ ! -d "$LIVE_MODPATH/$i" ] || rm -rf "${LIVE_MODPATH:?}/$i"; } &&
+        mv -f "$staged/$i" "$LIVE_MODPATH/$i" || { rc=1; break; }
+    done
+    if [ "$rc" != 0 ]; then
+      for i in $items; do
+        rm -rf "${LIVE_MODPATH:?}/$i"
+        [ ! -e "$old/$i" ] || cp -pR "$old/$i" "$LIVE_MODPATH/$i"
+      done
+    fi
+  fi
+  rm -rf "$staged" "$old"
+  exit "$rc"
+)
+
+live=0
+if [ "${BOOTMODE:-false}" = "true" ] && [ -f "$LIVE_MODPATH/zygisk/arm64-v8a.so" ] &&
+   [ ! -f "$LIVE_MODPATH/disable" ] && [ ! -f "$LIVE_MODPATH/remove" ] &&
    [ -f "$STATE_DIR/boot.state" ] &&
    [ "$(head -n 1 "$STATE_DIR/boot.state")" = "$(cat /proc/sys/kernel/random/boot_id)" ]; then
+  live=1
+fi
+if [ "$live" = 1 ] && [ "${KSU_HAS_HOT_INSTALL:-}" = "true" ] && [ ! -d "$LIVE_MODPATH/system" ] &&
+   cmp -s "$LIVE_MODPATH/zygisk/arm64-v8a.so" "$MODPATH/zygisk/arm64-v8a.so"; then
   export MODULE_HOT_INSTALL_REQUEST=true
   export MODULE_HOT_RUN_SCRIPT=action.sh
   ui_print "- Native library unchanged. Hot install requested."
+elif [ "$live" = 1 ] && refresh_live_module; then
+  ui_print "- The new WebUI is ready now. Reboot to finish the update."
 else
   ui_print "- Reboot to activate RKP Scope."
 fi

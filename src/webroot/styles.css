@@ -303,25 +303,12 @@ button:not(:disabled):active {
   line-height: 1.3;
 }
 
-.hero-meta {
-  margin-top: 10px;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--onSurfaceVariant);
+.hero-grid {
+  margin-top: 12px;
 }
 
-.hero-tag {
-  background: var(--surfaceContainerHigh);
-  padding: 3px 8px;
-  border-radius: 8px;
-  font-variant-numeric: tabular-nums;
-}
-
-.hero-tag strong {
-  color: var(--onSurface);
-  font-weight: 600;
+.hero-grid .kv-val {
+  font-size: 16px;
 }
 
 .info-banner {
@@ -699,7 +686,7 @@ button:not(:disabled):active {
   grid-column: 1 / -1;
 }
 
-.kv-key {
+.kv-key, .kv-note {
   font-size: 11px;
   color: var(--onSurfaceVariant);
 }
@@ -709,6 +696,19 @@ button:not(:disabled):active {
   font-size: 13px;
   font-weight: 600;
   word-break: break-word;
+}
+
+.kv-note {
+  margin-top: 3px;
+}
+
+.kv-val .pill {
+  white-space: normal;
+  border-radius: 12px;
+}
+
+#sb-off-row {
+  margin-bottom: 10px;
 }
 
 .switch-list {
@@ -797,14 +797,6 @@ button:not(:disabled):active {
   cursor: not-allowed;
 }
 
-.sb-status-box {
-  margin-bottom: 12px;
-}
-
-#sb-off-status {
-  margin-top: 8px;
-}
-
 #sb-keybox {
   border-top: 1px solid var(--outlineVariant);
   margin-top: 12px;
@@ -814,6 +806,14 @@ button:not(:disabled):active {
 #sb-keybox-title {
   font-size: 14px;
   margin: 0;
+}
+
+#sb-keybox .action-row > * {
+  flex: 1;
+}
+
+#sb-keybox #btn-sb-generate {
+  flex-basis: 100%;
 }
 
 #sb-card .sb-dimmed {
@@ -904,18 +904,24 @@ button:not(:disabled):active {
   gap: 8px;
 }
 
-.kb-keybox-head {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--onSurfaceVariant);
-  font-family: var(--mono);
-  word-break: break-all;
-}
-
 .kb-key-card {
   border-radius: 14px;
-  padding: 10px 12px;
   background: var(--surface);
+}
+
+.kb-key-card > :not(summary) {
+  margin-left: 12px;
+  margin-right: 12px;
+}
+
+.kb-key-card > .kb-chain-details {
+  padding-bottom: 8px;
+}
+
+.sb-status-text {
+  margin-bottom: 12px;
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .kb-key-head {
@@ -923,11 +929,35 @@ button:not(:disabled):active {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 6px;
+  padding: 11px 12px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.kb-key-head::after, .kb-chain-details summary::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-right: 2px solid;
+  border-bottom: 2px solid;
+  transform: rotate(-45deg);
+  transition: transform 0.2s var(--ease);
+}
+
+.kb-key-head::after {
+  flex-shrink: 0;
+  margin-right: 3px;
+  color: var(--onSurfaceVariant);
+}
+
+.kb-key-card[open] > .kb-key-head::after, .kb-chain-details[open] summary::before {
+  transform: translateY(-2px) rotate(45deg);
 }
 
 .kb-key-badges {
+  flex: 1;
+  justify-content: flex-end;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -958,24 +988,12 @@ button:not(:disabled):active {
   cursor: pointer;
   font-weight: 600;
   color: var(--primary);
-  padding: 4px 0;
+  padding: 10px 0;
   list-style: none;
 }
 
 .kb-chain-details summary::before {
-  content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
   margin: 0 9px 2px 3px;
-  border-right: 2px solid;
-  border-bottom: 2px solid;
-  transform: rotate(-45deg);
-  transition: transform 0.2s var(--ease);
-}
-
-.kb-chain-details[open] summary::before {
-  transform: translateY(-2px) rotate(45deg);
 }
 
 .kb-chain-list {
@@ -1014,13 +1032,6 @@ button:not(:disabled):active {
   font-weight: 600;
   color: var(--onSurface);
   margin-bottom: 2px;
-}
-
-.kb-prov-warn {
-  margin-top: 4px;
-  padding: 4px 7px;
-  border-radius: 6px;
-  font-size: 10.5px;
 }
 
 .btn-filled {
@@ -1136,12 +1147,11 @@ button:not(:disabled):active {
   left: 50%;
   transform: translateX(-50%);
   bottom: calc(var(--window-inset-bottom, 10px) + 8px);
-  width: min(calc(100% - 28px), 460px);
+  width: min(calc(100% - 28px), 288px);
   background: var(--surfaceContainerHigh);
   border-radius: 28px;
-  padding: 6px 8px;
+  padding: 6px;
   display: flex;
-  justify-content: space-around;
   gap: 4px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   z-index: 20;
@@ -1253,6 +1263,22 @@ button:not(:disabled):active {
 
 .sheet-green-row {
   margin-bottom: 10px;
+}
+
+.sheet-green-row.is-unsupported .switch-label {
+  opacity: 0.5;
+}
+
+.green-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.green-note > span {
+  flex: 1 1 200px;
 }
 
 .green-mode-box {

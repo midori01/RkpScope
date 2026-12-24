@@ -48,7 +48,6 @@
   const STRINGS = {
     en: {
       navApps: "Apps",
-      navOverview: "Scope",
       navKeybox: "Keybox",
       navSettings: "Settings",
       active: "Active",
@@ -64,11 +63,7 @@
       filterUser: "User",
       filterPixel: "Google",
       filterSystem: "System",
-      ovIdentityTitle: "Runtime Manufacturer State",
-      ovScopeTitle: "Keystore Scope & Alignment",
-      ovScopeDesc: "RKP Scope inspects your Keystore routing rules at launch so ordinary apps display the stock OEM without hooks, GMS/Pixel rules restore stock with hooks aligned to KeyMint scope, and detectors keep the keybox OEM.",
-      ovActionsTitle: "Live Actions",
-      ovActionsDesc: "Re-read keybox map[3], refresh OMK alignment, and regenerate scope rules. Force-stop running apps to apply changes (system_server keeps its boot value). After switching keyboxes, scoped apps may need to sign in or re-enroll biometrics/payments, and a reboot is recommended for detection-sensitive use.",
+      ovTitle: "Runtime status",
       cfgTitle: "Module Configuration",
       cfgDesc: "Most users do not need to change these. Saved to /data/adb/rkp_scope/user.conf and applied via Hot Apply.",
       confDirtyNote: "Unsaved changes — tap Save & Apply to write and activate.",
@@ -85,10 +80,15 @@
       clearLog: "Clear",
       close: "Close",
       restartApp: "Force-stop App",
-      heroInactive: "No active RKP map[3] manufacturer",
-      heroHeadline: (rkp, stock) => `${rkp || "-"} RKP → Stock ${stock || "-"}`,
-      appsCount: (shown, total) => `Showing ${shown} of ${total} apps (tap any app to configure)`,
-      appsCountBatch: (shown, total) => `Showing ${shown} of ${total} apps (tap card to select)`,
+      updatePendingTitle: "Reboot to finish the update",
+      updatePendingDesc: "Some changes take effect only after the reboot.",
+      heroInactive: "No RKP manufacturer in the keybox",
+      heroHeadline: "Manufacturers in use",
+      heroRkp: "RKP keybox",
+      heroRkpNote: "Play Integrity, attestation, detectors",
+      heroStock: "Stock",
+      heroStockNote: "Other apps by default",
+      appsCount: (shown, total) => `Showing ${shown} of ${total} apps`,
       showMore: "Show more apps",
       loadingState: "Loading runtime state...",
       loadFailed: "Could not read the module state",
@@ -125,10 +125,9 @@
           ? `Force-stopped ${stopped} app(s); ${failed} failed (${skipped} protected skipped).`
           : `Force-stopped ${stopped} app(s); ${failed} failed.`,
       sbTitle: "StrongBox",
-      sbCardDesc: "Oh My Keymint only.",
       sbOffTitle: "Disable StrongBox",
       sbOffDesc: "Turn off hardware-backed StrongBox after reboot.",
-      sbOffStatus: { off: "Off", pending: "Starting", active: "Active", partial: "Partial", conflict: "Conflict", unsupported: "Unsupported", failed: "Failed", auto_off: "Automatically turned off" },
+      sbOffStatus: { off: "", pending: "Applying", active: "Disabled", partial: "Partly disabled", conflict: "Conflict", unsupported: "Unsupported", failed: "Failed", auto_off: "Restored automatically" },
       sbOffGating: {
         root: "Requires KernelSU. APatch and Magisk are not supported.",
         device: "Supported on Pixel devices with a Titan security chip (citadel), devices with a HIDL StrongBox Keymaster 4.x service (for example Galaxy S21 with Snapdragon) and devices with a dedicated AIDL StrongBox KeyMint service (for example Xiaomi 17 Ultra).",
@@ -152,8 +151,7 @@
       confirmSbOff: "Disable StrongBox after reboot?\n\nSome apps that require StrongBox may stop working. Apps will lose StrongBox-backed keys. Legacy StrongBox keys in OMK keymaster.db will be purged, including keys created under a StrongBox keybox. A backup is saved to /data/adb/omk/keymaster.db.pre_nosb.bak right before purging. Turning StrongBox back on does not bring those keys back.\n\nkeybox_strongbox.xml is kept but unused. Disable StrongBox turns itself off if a boot does not complete or an overlay or database step fails.",
       sbKeyboxTitle: "StrongBox keybox",
       sbKeyboxUnused: "StrongBox is disabled, so this keybox is not used. The file is kept and is used again after StrongBox is re-enabled.",
-      sbDesc: "Optional separate keybox for StrongBox (/data/misc/keystore/omk/keybox_strongbox.xml).",
-      sbStatusLabel: "Status",
+      sbDesc: "Optional separate keybox for StrongBox.",
       sbStatusNone: "Not set: StrongBox follows the TEE keybox",
       sbStatusLocal: "Local self-signed chain",
       sbStatusRkp: (mfr) => `RKP keybox (${mfr})`,
@@ -178,6 +176,9 @@
       kbActiveTitle: "Active keybox",
       kbProviderLabel: "Keystore Provider",
       kbPathLabel: "Keybox Path",
+      kbExpiryLabel: "Earliest expiry",
+      kbBootStateLabel: "Boot state at issuance",
+      kbDetails: "Details",
       kbRkpMfrLabel: "RKP Manufacturer",
       kbRkpUnknown: "RKP, manufacturer unknown",
       kbNotRkp: "Not an RKP keybox",
@@ -210,7 +211,6 @@
       kbDeviceId: (id) => `DeviceID: ${id || "-"}`,
       kbLeafSubject: "Leaf subject",
       kbSerial: "Serial",
-      kbChainExpiry: "Chain expiry",
       kbExpired: (d) => `${d} (expired)`,
       kbDaysLeft: (d, n) => `${d} (${n}d left)`,
       kbNotYetValid: "not yet valid",
@@ -223,7 +223,6 @@
       kbProvBuildApproval: "Build approval",
       kbProvPatchLevel: "Patch level",
       kbProvBootState: "Verified boot state",
-      kbProvBootWarn: "Provisioned with a non-green verified boot state; detectors such as Duck Detector may flag this keybox.",
       kbProvUnknownKey: (k) => `Key ${k}`,
       badgeCustomFull: (mfr) => `Custom: ${mfr || "Stock"} + Hooks`,
       badgeCustomStealth: (mfr) => `Custom: Force ${mfr || "Stock"}`,
@@ -287,10 +286,9 @@
       confLabels: {
         sync_omk: ["Sync OMK config.toml", "Align [device].manufacturer with the active RKP keybox. Turning this off can make OMK's manufacturer differ from the keybox and break ID attestation."],
         spoof_vendor: ["Override vendor manufacturer", "Changes ro.product.vendor.manufacturer globally (keep off unless specifically needed)."],
-        green_vbstate: ["Green RKP boot state", "Master switch for rewriting the RKP verified-boot state to green for apps in the green whitelist. Requires kernel support (rkpvb); no effect on stock kernels."],
         debug: ["Companion debug log", "Logs process names and policy decisions to /data/adb/rkp_scope/companion.log."],
       },
-      rkpDiagTitle: "RKP Boot Status",
+      rkpDiagTitle: "Kernel support (rkpvb)",
       rkpDiagRecheck: "Recheck",
       rkpDiagChecking: "Checking...",
       rkpDiagKernel: "Kernel version",
@@ -298,13 +296,11 @@
       rkpDiagInterface: "Diagnostic interface",
       rkpDiagWritable: "Control interface",
       rkpDiagDeviceBoot: "Current device boot state",
-      rkpDiagCertBoot: "Boot state at cert issuance",
       rkpDiagCheckedAt: "Last checked",
       rkpDiagDetails: "View details",
       rkpDiagStale: "Refresh failed; showing previous result.",
       rkpDiagFailed: "Diagnostic check failed.",
       rkpDiagUnknown: "Unknown",
-      rkpDiagNotSelected: "No certificate selected",
       rkpDiagNoBootState: "Not recorded",
       rkpDiagWritableYes: "Writable",
       rkpDiagWritableNo: "Read-only / denied",
@@ -344,15 +340,17 @@
       rkpDiagEvidenceCounters: "Status counters",
       rkpDiagLoadLkm: (kmi) => (kmi ? `Load LKM (${kmi})` : "Load LKM"),
       rkpDiagReenableLkm: "Enable auto-load",
+      rkpDiagStartLkm: "Enable again",
       rkpDiagLoadingLkm: "Loading LKM...",
       rkpDiagUnloadLkm: "Unload LKM",
       rkpDiagUnloadingLkm: "Unloading...",
       rkpDiagConfirmUnload: "Disable rkpvb now and stop auto-loading the LKM on future reboots?",
+      rkpDiagHintBuiltin: "Built into this kernel. Choose apps for Green RKP on the Apps tab.",
       rkpDiagLkmHintReady: "Not built into this kernel. Load the bundled LKM to enable (auto-loads after reboot).",
       rkpDiagLkmHintMissing: (kmi) => `No bundled rkpvb LKM for ${kmi || "this kernel"}.`,
       rkpDiagLkmHintLoaded: "LKM active and set to auto-load on boot.",
       rkpDiagLkmHintDisabledReboot: "rkpvb is stopped and auto-load is off. Reboot to remove the permanent module from memory.",
-      rkpDiagSafeModeWarn: "Safe mode: previous boot did not finish after loading LKM. Auto-load paused; tap Load LKM to retry.",
+      rkpDiagSafeModeWarn: "Safe mode: previous boot did not finish after loading LKM. Auto-load is paused.",
       rkpDiagLkmLoadedToast: "rkpvb LKM loaded (auto-load enabled)",
       rkpDiagLkmUnloadedToast: "rkpvb LKM unloaded",
       rkpDiagLkmDisabledToast: "rkpvb disarmed; auto-load disabled for next reboot",
@@ -363,29 +361,35 @@
       rkpDiagBadgeReady: "LKM Available",
       rkpDiagBadgeNotLoaded: "Not Loaded",
       rkpDiagBadgePendingUnload: "Reboot to unload",
-      rkpDiagSwitchOnToast: "Green RKP boot state enabled",
-      rkpDiagSwitchOffToast: "Green RKP boot state disabled",
       greenSheetTitle: "Green RKP boot state",
       greenSheetDesc: "Include this app in the rkpvb green whitelist (independent of keybox scoping). Restart the app after toggling.",
+      greenBlocked: {
+        checking: "Checking kernel support...",
+        load: "The rkpvb kernel module is not loaded.",
+        stopped: "rkpvb is stopped. Enable it again to use this.",
+        missing: "This kernel does not support rkpvb. Build it into the kernel to use this.",
+        unknown: "Kernel support could not be confirmed.",
+      },
+      greenInactive: "Selected, but not in effect.",
+      greenOpenKernel: "Open kernel support",
       greenModeOctet: "Octet (Default)",
       greenModeDer: "DER (getEncoded)",
       greenModeHintOctet: "Octet: rewrites extension reads only (safe for Duck Detector / GRANT checks).",
       greenModeHintDer: "DER: rewrites full certificate DER and verification consistency (for getEncoded() consumers).",
       greenModeHintBrpLow: "DER mode requires at least 5 hardware breakpoint slots (brps >= 5).",
+      scopeModes: { all: "All apps", all_except_deny: "All except excluded", list: (n) => `${n} apps`, none: "None" },
+      withAttestation: (mfr, attest) => `${mfr} (attestation: ${attest})`,
       kvLabels: {
-        stock_mfr: "Captured Stock Mfr",
-        stock_attest: "Stock Attest Mfr",
-        prop_mfr: "Global prop Mfr",
-        prop_attest: "Global prop Attest",
-        omk_mfr: "OMK [device].mfr",
-        scope_mode: "Provider Routing",
+        stock: "Stock manufacturer",
+        system: "System manufacturer",
+        omk_mfr: "OMK manufacturer",
+        scope_mode: "Keystore scope",
         rules_count: "Auto Scope Rules",
         custom_count: "User Custom Lists",
       },
     },
     ja: {
       navApps: "アプリ",
-      navOverview: "状態",
       navKeybox: "Keybox",
       navSettings: "設定",
       active: "有効",
@@ -401,11 +405,7 @@
       filterUser: "ユーザー",
       filterPixel: "Google",
       filterSystem: "システム",
-      ovIdentityTitle: "メーカー整合状態",
-      ovScopeTitle: "Keystore スコープと同期状況",
-      ovScopeDesc: "起動時に Keystore のルーティング設定を参照し、通常アプリはフックなしで純正メーカーを表示、GMS / Pixel ルールは KeyMint スコープに合わせてフック復元、検出アプリは keybox のメーカーを維持します。",
-      ovActionsTitle: "クイック操作",
-      ovActionsDesc: "RKP keybox の再読込、OMK 同期、スコープルール更新を実行します。新しいメーカー名を反映するには実行中のアプリを強制停止してください（system_server は起動時の値を維持）。keybox 切り替え後はスコープ内アプリの再ログインや生体認証・決済の再登録が必要になる場合があり、検出対策には再起動を推奨します。",
+      ovTitle: "動作状況",
       cfgTitle: "モジュール設定",
       cfgDesc: "通常は変更不要です。/data/adb/rkp_scope/user.conf に保存し、即時適用（Hot Apply）で反映します。",
       confDirtyNote: "未保存の変更があります。「保存して適用」をタップして反映してください。",
@@ -422,10 +422,15 @@
       clearLog: "消去",
       close: "閉じる",
       restartApp: "アプリを強制停止",
-      heroInactive: "有効な RKP map[3] が見つかりません",
-      heroHeadline: (rkp, stock) => `RKP: ${rkp || "-"} / 純正: ${stock || "-"}`,
-      appsCount: (shown, total) => `${total} 件中 ${shown} 件を表示（タップして個別設定）`,
-      appsCountBatch: (shown, total) => `${total} 件中 ${shown} 件を表示（タップして選択）`,
+      updatePendingTitle: "再起動すると更新が完了します",
+      updatePendingDesc: "一部の変更は再起動後に有効になります。",
+      heroInactive: "keybox に RKP メーカー情報がありません",
+      heroHeadline: "使用中のメーカー",
+      heroRkp: "RKP keybox",
+      heroRkpNote: "Play Integrity・構成証明・検出アプリ",
+      heroStock: "純正",
+      heroStockNote: "その他のアプリ（既定）",
+      appsCount: (shown, total) => `${total} 件中 ${shown} 件を表示`,
       showMore: "さらに表示",
       loadingState: "実行状態を読み込み中...",
       loadFailed: "モジュールの状態を読み取れませんでした",
@@ -462,10 +467,9 @@
           ? `${stopped} 件を強制停止、${failed} 件失敗しました（保護対象 ${skipped} 件スキップ）。`
           : `${stopped} 件を強制停止、${failed} 件失敗しました。`,
       sbTitle: "StrongBox",
-      sbCardDesc: "Oh My Keymint 専用です。",
       sbOffTitle: "StrongBox を無効化",
       sbOffDesc: "再起動後にハードウェアの StrongBox を無効にします。",
-      sbOffStatus: { off: "オフ", pending: "起動中", active: "適用済み", partial: "一部適用", conflict: "競合", unsupported: "非対応", failed: "失敗", auto_off: "自動でオフ" },
+      sbOffStatus: { off: "", pending: "適用中", active: "無効化済み", partial: "一部のみ無効", conflict: "競合", unsupported: "非対応", failed: "失敗", auto_off: "自動で復帰" },
       sbOffGating: {
         root: "KernelSU が必要です。APatch と Magisk には対応していません。",
         device: "Titan セキュリティチップ（citadel）搭載の Pixel、HIDL の StrongBox Keymaster 4.x サービスを持つ端末（Snapdragon 版 Galaxy S21 など）、専用の AIDL StrongBox KeyMint サービスを持つ端末（Xiaomi 17 Ultra など）に対応しています。",
@@ -489,8 +493,7 @@
       confirmSbOff: "再起動後に StrongBox を無効化しますか？\n\nStrongBox を必須とする一部のアプリは動作しなくなる場合があります。アプリは StrongBox で保護された鍵を失います。StrongBox keybox で作成した鍵を含め、OMK の keymaster.db にある既存の StrongBox 鍵が削除されます。削除の直前に /data/adb/omk/keymaster.db.pre_nosb.bak にバックアップを保存します。StrongBox を再度有効にしても鍵は戻りません。\n\nkeybox_strongbox.xml は保持されますが、無効化中は使用されません。起動が完了しない場合や、オーバーレイまたはデータベースの処理に失敗した場合、この設定は自動でオフになります。",
       sbKeyboxTitle: "StrongBox keybox",
       sbKeyboxUnused: "StrongBox が無効なため、この keybox は使用されません。ファイルは保持され、StrongBox を再度有効にすると使用されます。",
-      sbDesc: "StrongBox 用の個別 keybox（/data/misc/keystore/omk/keybox_strongbox.xml）を管理します。",
-      sbStatusLabel: "状態",
+      sbDesc: "StrongBox 用の個別 keybox を管理します。",
       sbStatusNone: "未設定: StrongBox は TEE keybox に追従します",
       sbStatusLocal: "ローカル自己署名チェーン",
       sbStatusRkp: (mfr) => `RKP keybox (${mfr})`,
@@ -515,6 +518,9 @@
       kbActiveTitle: "有効な keybox",
       kbProviderLabel: "プロバイダ",
       kbPathLabel: "keybox パス",
+      kbExpiryLabel: "最短の有効期限",
+      kbBootStateLabel: "発行時のブート状態",
+      kbDetails: "詳細",
       kbRkpMfrLabel: "RKP メーカー",
       kbRkpUnknown: "RKP（メーカー不明）",
       kbNotRkp: "非 RKP keybox",
@@ -547,7 +553,6 @@
       kbDeviceId: (id) => `DeviceID: ${id || "-"}`,
       kbLeafSubject: "リーフ Subject",
       kbSerial: "シリアル",
-      kbChainExpiry: "チェーン有効期限",
       kbExpired: (d) => `${d}（期限切れ）`,
       kbDaysLeft: (d, n) => `${d}（残り${n}日）`,
       kbNotYetValid: "まだ有効期間前",
@@ -560,7 +565,6 @@
       kbProvBuildApproval: "ビルド承認",
       kbProvPatchLevel: "パッチレベル",
       kbProvBootState: "ブート検証状態",
-      kbProvBootWarn: "検証済みブート状態が green ではない状態でプロビジョニングされています。Duck Detector などの検出アプリに警告される可能性があります。",
       kbProvUnknownKey: (k) => `キー ${k}`,
       badgeCustomFull: (mfr) => `カスタム: ${mfr || "純正"} + フック`,
       badgeCustomStealth: (mfr) => `カスタム: ${mfr || "純正"} 強制`,
@@ -624,10 +628,9 @@
       confLabels: {
         sync_omk: ["OMK config.toml を自動同期", "[device].manufacturer を RKP keybox に一致させます。オフにすると OMK のメーカー名が keybox と食い違い、ID 証明に失敗する原因になります。"],
         spoof_vendor: ["vendor メーカーを上書き", "システム全体で ro.product.vendor.manufacturer を変更します（通常はオフ推奨）。"],
-        green_vbstate: ["RKP ブート状態を green 化", "green ホワイトリストのアプリ向けに RKP の verified-boot state を green に書き換えるマスタースイッチです。カーネル側の対応（rkpvb）が必要で、非対応カーネルでは無効です。"],
         debug: ["デバッグログ記録", "プロセス名と判定結果を /data/adb/rkp_scope/companion.log に記録します。"],
       },
-      rkpDiagTitle: "RKP ブート状態",
+      rkpDiagTitle: "カーネル対応",
       rkpDiagRecheck: "再検出",
       rkpDiagChecking: "検出中...",
       rkpDiagKernel: "カーネルバージョン",
@@ -635,13 +638,11 @@
       rkpDiagInterface: "診断インターフェース",
       rkpDiagWritable: "制御インターフェース",
       rkpDiagDeviceBoot: "現在のデバイスブート状態",
-      rkpDiagCertBoot: "証明書発行時のブート状態",
       rkpDiagCheckedAt: "最終検出",
       rkpDiagDetails: "詳細・根拠を表示",
       rkpDiagStale: "再検出に失敗しました。前回の結果を表示しています。",
       rkpDiagFailed: "診断に失敗しました。",
       rkpDiagUnknown: "不明",
-      rkpDiagNotSelected: "証明書が未選択",
       rkpDiagNoBootState: "記録なし",
       rkpDiagWritableYes: "書き込み可",
       rkpDiagWritableNo: "権限不足",
@@ -680,11 +681,13 @@
       rkpDiagEvidenceReason: "判定理由",
       rkpDiagEvidenceCounters: "ステータスカウンター",
       rkpDiagLoadLkm: (kmi) => (kmi ? `LKM を読み込み (${kmi})` : "LKM を読み込み"),
-      rkpDiagReenableLkm: "自動読み込みを再有効化",
+      rkpDiagReenableLkm: "自動読み込みを有効化",
+      rkpDiagStartLkm: "再度有効にする",
       rkpDiagLoadingLkm: "LKM を読み込み中...",
       rkpDiagUnloadLkm: "LKM をアンロード",
       rkpDiagUnloadingLkm: "アンロード中...",
       rkpDiagConfirmUnload: "rkpvb を今すぐ無効化し、次回再起動以降の自動読み込みを停止しますか？",
+      rkpDiagHintBuiltin: "このカーネルに内蔵されています。Green RKP の対象はアプリタブで選択します。",
       rkpDiagLkmHintReady: "このカーネルには未内蔵です。同梱の LKM を読み込むと有効化できます（再起動後も自動読み込み）。",
       rkpDiagLkmHintMissing: (kmi) => `${kmi || "このカーネル"} 向けの rkpvb LKM は同梱されていません。`,
       rkpDiagLkmHintLoaded: "LKM は有効で、再起動時も自動で読み込まれます。",
@@ -700,22 +703,29 @@
       rkpDiagBadgeReady: "LKM 利用可",
       rkpDiagBadgeNotLoaded: "未読み込み",
       rkpDiagBadgePendingUnload: "再起動で解除",
-      rkpDiagSwitchOnToast: "RKP ブート状態の green 化を有効にしました",
-      rkpDiagSwitchOffToast: "RKP ブート状態の green 化を無効にしました",
       greenSheetTitle: "RKP ブート状態を green 化",
       greenSheetDesc: "このアプリを rkpvb の green ホワイトリストに含めます（keybox スコープとは独立）。切り替え後はアプリを再起動してください。",
+      greenBlocked: {
+        checking: "カーネル対応を確認中...",
+        load: "rkpvb カーネルモジュールが読み込まれていません。",
+        stopped: "rkpvb は停止中です。使用するには再度有効にしてください。",
+        missing: "このカーネルは rkpvb に対応していません。使用するにはカーネルへの組み込みが必要です。",
+        unknown: "カーネル対応を確認できませんでした。",
+      },
+      greenInactive: "選択済みですが、現在は反映されていません。",
+      greenOpenKernel: "カーネル対応を開く",
       greenModeOctet: "Octet（標準）",
       greenModeDer: "DER（getEncoded）",
       greenModeHintOctet: "Octet: 拡張値の読み取りのみ書き換えます（Duck Detector / GRANT 検証に安全）。",
       greenModeHintDer: "DER: 証明書全体の DER と署名検証の一貫性を書き換えます（getEncoded() 参照アプリ向け）。",
       greenModeHintBrpLow: "DER モードにはハードウェアブレークポイント 5 スロット以上（brps >= 5）が必要です。",
+      scopeModes: { all: "すべて", all_except_deny: "除外以外すべて", list: (n) => `${n} 件`, none: "なし" },
+      withAttestation: (mfr, attest) => `${mfr}（構成証明: ${attest}）`,
       kvLabels: {
-        stock_mfr: "純正メーカー",
-        stock_attest: "純正 Attest 値",
-        prop_mfr: "現在 ro.product.manufacturer",
-        prop_attest: "現在 attest 用プロパティ",
-        omk_mfr: "OMK [device].mfr",
-        scope_mode: "スコープ判定モード",
+        stock: "純正メーカー",
+        system: "システムのメーカー",
+        omk_mfr: "OMK のメーカー",
+        scope_mode: "Keystore スコープ",
         rules_count: "自動ルール数",
         custom_count: "個別カスタム数",
       },
@@ -725,7 +735,6 @@
   const DEFAULT_CONF = {
     sync_omk: "1",
     spoof_vendor: "0",
-    green_vbstate: "1",
     debug: "0",
   };
 
@@ -1166,7 +1175,7 @@
     const out = [];
     for (const ln of raw.split(/\r?\n/)) {
       if (!ln.trim()) continue;
-      const [pkg, sysFlag, uidRaw, greenFlag] = ln.split("\t");
+      const [pkg, sysFlag, uidRaw] = ln.split("\t");
       const uidNum = uidRaw && /^\d+$/.test(uidRaw.trim()) ? Number(uidRaw.trim()) : null;
       if (pkg) {
         const trimmed = pkg.trim();
@@ -1175,7 +1184,6 @@
           appLabel: trimmed,
           isSystem: sysFlag === "1",
           uid: uidNum,
-          isGreen: greenFlag === "1",
         });
       }
     }
@@ -1194,7 +1202,7 @@
     const isPixel = s.pixelRules.has(pkg);
     const isGms = s.gmsRules.has(pkg);
     const isDetector = s.detectorsSet.has(pkg);
-    const isGreen = s.greenMap.has(pkg) || Boolean(pkgObj.isGreen);
+    const isGreen = s.greenMap.has(pkg);
     const greenMode = s.greenMap.get(pkg) || "octet";
     const isLocked = LOCKED_PROCESSES.has(pkg);
     const isRootMgr = ROOT_MANAGERS.has(pkg);
@@ -1225,34 +1233,24 @@
       ? loadText
       : (window.ksu ? PROVIDER_LABELS[s.runtime.provider] || s.runtime.provider || "auto" : strings.mockNotice);
 
+    document.getElementById("update-banner").classList.toggle("hidden", s.conf.update_pending !== "1");
+    document.getElementById("update-title").textContent = strings.updatePendingTitle;
+    document.getElementById("update-desc").textContent = strings.updatePendingDesc;
+
     const pill = document.getElementById("hero-state-pill");
     pill.textContent = loading ? "" : stateText;
     pill.className = `pill pill-state ${active ? "pill-ok" : "pill-muted"}`;
 
     document.getElementById("hero-headline").textContent = loading
       ? loadText
-      : (active ? strings.heroHeadline(rkp, stock) : strings.heroInactive);
+      : (active ? strings.heroHeadline : strings.heroInactive);
     document.getElementById("btn-hot-apply-top").textContent = strings.hotApply;
 
-    const customTotal = s.fullSet.size + s.stealthSet.size + s.keepSet.size;
-
-    const meta = document.getElementById("hero-meta");
-    meta.textContent = "";
-    if (loading) return;
-    const tags = [
-      ["OMK", s.omkMfr || "-"],
-      ["GMS", s.gmsRules.size],
-      ["Pixel", s.pixelRules.size],
-      ["Custom", customTotal],
-    ];
-    for (const [label, value] of tags) {
-      const span = document.createElement("span");
-      span.className = "hero-tag";
-      const val = document.createElement("strong");
-      val.textContent = value;
-      span.append(`${label} `, val);
-      meta.appendChild(span);
-    }
+    document.getElementById("hero-grid").classList.toggle("hidden", loading || !active);
+    fillKvGrid("hero-grid", [
+      [strings.heroRkp, rkp, strings.heroRkpNote],
+      [strings.heroStock, stock, strings.heroStockNote],
+    ]);
   }
 
   function renderFilterChips() {
@@ -1451,7 +1449,7 @@
 
   function getAppCard(pkgObj, info) {
     const { stock_mfr: stock, rkp_mfr: rkp } = state.snapshot.runtime;
-    const key = JSON.stringify([state.lang, state.multiSelect, stock, rkp, info]);
+    const key = JSON.stringify([state.lang, state.multiSelect, stock, rkp, info, info.isGreen && greenSupport() === "ok"]);
     const cached = cardCache.get(pkgObj.packageName);
     if (cached && cached.key === key && cached.pkgObj === pkgObj) return cached.card;
     const card = createAppCard(pkgObj, info, stock || "Stock", rkp || "RKP");
@@ -1517,7 +1515,7 @@
     }
 
     if (info.inScope) addBadge(strings.badgeInScope, "pill-tonal");
-    if (info.isGreen) addBadge(info.greenMode === "der" ? strings.badgeGreenDer : strings.badgeGreen, "pill-ok");
+    if (info.isGreen) addBadge(info.greenMode === "der" ? strings.badgeGreenDer : strings.badgeGreen, greenSupport() === "ok" ? "pill-ok" : "pill-muted");
 
     body.append(title, pkgLine, badges);
     card.appendChild(body);
@@ -1552,9 +1550,7 @@
     const filtered = getFilteredPackages();
     const visible = filtered.slice(0, state.renderLimit);
 
-    document.getElementById("apps-summary").textContent = state.multiSelect
-      ? strings.appsCountBatch(visible.length, filtered.length)
-      : strings.appsCount(visible.length, filtered.length);
+    document.getElementById("apps-summary").textContent = strings.appsCount(visible.length, filtered.length);
     renderBatchControls(filtered);
 
     if (filtered.length === 0) {
@@ -1596,7 +1592,7 @@
   function fillKvGrid(elId, items) {
     const grid = document.getElementById(elId);
     grid.textContent = "";
-    for (const [k, v] of items) {
+    for (const [k, v, note] of items) {
       const cell = document.createElement("div");
       cell.className = "kv-item";
       const keyEl = document.createElement("div");
@@ -1604,33 +1600,30 @@
       keyEl.textContent = k;
       const valEl = document.createElement("div");
       valEl.className = "kv-val";
-      valEl.textContent = v || "-";
+      valEl.append(v || "-");
       cell.append(keyEl, valEl);
+      if (note) {
+        const noteEl = document.createElement("div");
+        noteEl.className = "kv-note";
+        noteEl.textContent = note;
+        cell.appendChild(noteEl);
+      }
       grid.appendChild(cell);
     }
   }
 
-  function renderOverview() {
+  function renderStatusCard() {
     const strings = t();
     const s = state.snapshot;
-    document.getElementById("ov-identity-title").textContent = strings.ovIdentityTitle;
-    document.getElementById("ov-scope-title").textContent = strings.ovScopeTitle;
-    document.getElementById("ov-scope-desc").textContent = strings.ovScopeDesc;
-    document.getElementById("ov-actions-title").textContent = strings.ovActionsTitle;
-    document.getElementById("ov-actions-desc").textContent = strings.ovActionsDesc;
-    document.getElementById("btn-hot-apply").textContent = strings.hotApply;
+    document.getElementById("ov-title").textContent = strings.ovTitle;
     document.getElementById("btn-scan-apps").textContent = strings.scanApps;
-
-    fillKvGrid("ov-identity-grid", [
-      [strings.kvLabels.stock_mfr, s.runtime.stock_mfr || "-"],
-      [strings.kvLabels.stock_attest, s.runtime.stock_attest_mfr || "-"],
-      [strings.kvLabels.prop_mfr, s.props["ro.product.manufacturer"] || "-"],
-      [strings.kvLabels.prop_attest, s.props["ro.product.manufacturer_for_attestation"] || "-"],
-    ]);
-
-    fillKvGrid("ov-scope-grid", [
-      [strings.kvLabels.omk_mfr, s.omkMfr || "-"],
-      [strings.kvLabels.scope_mode, s.scopeMode],
+    const describe = (mfr, attest) => (mfr && attest && attest !== mfr ? strings.withAttestation(mfr, attest) : mfr || attest);
+    const mode = strings.scopeModes[s.scopeMode];
+    fillKvGrid("ov-grid", [
+      [strings.kvLabels.stock, describe(s.runtime.stock_mfr, s.runtime.stock_attest_mfr)],
+      [strings.kvLabels.system, describe(s.props["ro.product.manufacturer"], s.props["ro.product.manufacturer_for_attestation"])],
+      [strings.kvLabels.omk_mfr, s.omkMfr],
+      [strings.kvLabels.scope_mode, typeof mode === "function" ? mode(s.scopeSet.size) : mode || s.scopeMode],
       [strings.kvLabels.rules_count, String(s.gmsRules.size + s.pixelRules.size)],
       [strings.kvLabels.custom_count, strings.customCounts(s.stealthSet.size, s.keepSet.size, s.fullSet.size)],
     ]);
@@ -1653,7 +1646,6 @@
       (sb.omk === "1" && sb.present === "1");
     document.getElementById("refresh-btn").disabled = busy;
     document.getElementById("btn-hot-apply-top").disabled = busy;
-    document.getElementById("btn-hot-apply").disabled = busy;
     document.getElementById("btn-hot-apply-kb").disabled = busy;
     document.getElementById("btn-scan-apps").disabled = busy;
     document.getElementById("btn-save-conf").disabled = busy;
@@ -1691,7 +1683,7 @@
     });
     const sheetGreenToggle = document.getElementById("sheet-green-toggle");
     if (sheetGreenToggle) {
-      sheetGreenToggle.disabled = busy || !activePkg;
+      sheetGreenToggle.disabled = busy || !activePkg || !canToggleGreen(activePkg);
     }
     const brps = state.rkpDiag.data?.counters?.brps;
     const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
@@ -1734,9 +1726,34 @@
     return s;
   }
 
-  function buildProvisioningBlock(prov, strings) {
+  function buildBootState(value) {
+    const el = document.createElement("span");
+    el.textContent = String(value);
+    if (el.textContent !== "green") el.className = "pill pill-caution";
+    return el;
+  }
+
+  function buildExpiryPill(epoch, strings) {
+    const pill = document.createElement("span");
+    const date = formatEpochDate(epoch);
+    if (date === "-") {
+      pill.className = "pill pill-muted";
+      pill.textContent = "-";
+      return pill;
+    }
+    const left = Number(epoch) - Math.floor(Date.now() / 1000);
+    const days = Math.floor(left / 86400);
+    pill.className = `pill ${days <= 3 ? "pill-warn" : (days <= 7 ? "pill-caution" : "pill-ok")}`;
+    pill.textContent = left <= 0 ? strings.kbExpired(date) : strings.kbDaysLeft(date, days);
+    return pill;
+  }
+
+  function buildProvisioningBlock(prov, strings, knownBootState) {
     if (!prov || typeof prov !== "object" || Array.isArray(prov)) return null;
-    const keys = Object.keys(prov).sort((a, b) => Number(a) - Number(b));
+    // The active keybox card already shows its boot state.
+    const keys = Object.keys(prov)
+      .filter((k) => k !== "8" || String(prov[k]) !== knownBootState)
+      .sort((a, b) => Number(a) - Number(b));
     if (keys.length === 0) return null;
 
     const wrap = document.createElement("div");
@@ -1790,23 +1807,7 @@
       } else if (k === "7") {
         line.textContent = `${strings.kbProvPatchLevel}: ${formatPatchLevel(v)}`;
       } else if (k === "8") {
-        const stateStr = String(v);
-        const label = document.createElement("span");
-        label.textContent = `${strings.kbProvBootState}: `;
-        const valSpan = document.createElement("span");
-        valSpan.textContent = stateStr;
-        if (stateStr !== "green") {
-          valSpan.className = "pill pill-caution";
-        }
-        line.append(label, valSpan);
-        wrap.appendChild(line);
-        if (stateStr !== "green") {
-          const warn = document.createElement("div");
-          warn.className = "kb-prov-warn pill-caution";
-          warn.textContent = strings.kbProvBootWarn;
-          wrap.appendChild(warn);
-        }
-        continue;
+        line.append(`${strings.kbProvBootState}: `, buildBootState(v));
       } else {
         const fmt = formatProvisioningValue(v, 16);
         line.textContent = `${strings.kbProvUnknownKey(k)}: ${fmt.text}`;
@@ -1832,11 +1833,20 @@
     else if (s.keybox.rkp_status === "non_rkp") rkpText = strings.kbNotRkp;
 
     document.getElementById("kb-active-title").textContent = strings.kbActiveTitle;
+    const certBoot = getActiveBootState();
+    const activeFile = getActiveKeyboxFile();
+    const expiries = getFileKeys(activeFile)
+      .map((key) => Number(key.chain_not_after))
+      .filter((n) => n > 0);
+    const pending = state.keyboxInfoLoading && !state.keyboxInfo ? strings.rkpDiagChecking : "";
     fillKvGrid("kb-active-grid", [
       [strings.kbProviderLabel, provLabel],
       [strings.kbRkpMfrLabel, rkpText],
-      [strings.kbPathLabel, kbPath],
+      [strings.kbExpiryLabel, pending || (expiries.length > 0 ? buildExpiryPill(Math.min(...expiries), strings) : "-")],
+      [strings.kbBootStateLabel, pending || (certBoot ? buildBootState(certBoot) : (activeFile && activeFile.ok ? strings.rkpDiagNoBootState : "-"))],
     ]);
+    document.getElementById("kb-active-details-summary").textContent = strings.kbDetails;
+    document.getElementById("kb-active-path").textContent = `${strings.kbPathLabel}: ${kbPath}`;
 
     const liveMismatch = Boolean(liveRkp) && liveRkp !== appliedRkp;
     const liveWarnEl = document.getElementById("kb-live-warn");
@@ -1957,10 +1967,12 @@
           if (!f || typeof f !== "object" || Array.isArray(f)) continue;
           const block = document.createElement("div");
           block.className = "kb-file-block";
-          const head = document.createElement("div");
-          head.className = "kb-file-head";
-          head.textContent = f.path || "-";
-          block.appendChild(head);
+          if (files.length > 1 || f !== activeFile) {
+            const head = document.createElement("div");
+            head.className = "kb-file-head";
+            head.textContent = String(f.path || "-").split("/").pop();
+            block.appendChild(head);
+          }
 
           if (!f.ok) {
             const warn = document.createElement("div");
@@ -1979,11 +1991,6 @@
             if (!kb || typeof kb !== "object" || Array.isArray(kb)) continue;
             const kbEl = document.createElement("div");
             kbEl.className = "kb-keybox-block";
-            const kbHead = document.createElement("div");
-            kbHead.className = "kb-keybox-head";
-            kbHead.textContent = strings.kbDeviceId(kb.device_id);
-            kbEl.appendChild(kbHead);
-
             const keys = Array.isArray(kb.keys) ? kb.keys : [];
             if (keys.length === 0) {
               const p = document.createElement("p");
@@ -1995,51 +2002,23 @@
             }
 
             for (const key of keys) {
-              const card = document.createElement("div");
+              const card = document.createElement("details");
               card.className = "kb-key-card";
 
-              const khead = document.createElement("div");
+              const khead = document.createElement("summary");
               khead.className = "kb-key-head";
               const algStrong = document.createElement("strong");
               algStrong.textContent = String(key.alg || "").toUpperCase();
 
               const badges = document.createElement("div");
               badges.className = "kb-key-badges";
-
-              const dateStr = formatEpochDate(key.chain_not_after);
-              const hasNotAfter = dateStr !== "-";
-              const notAfter = hasNotAfter ? Number(key.chain_not_after) : NaN;
-              const hasNotBefore = formatEpochDate(key.chain_not_before) !== "-";
-              const notBefore = hasNotBefore ? Number(key.chain_not_before) : NaN;
-
-              const expPill = document.createElement("span");
-              if (!hasNotAfter) {
-                expPill.className = "pill pill-muted";
-                expPill.textContent = "-";
-              } else {
-                const daysLeft = Math.floor((notAfter - nowSec) / 86400);
-                if (notAfter <= nowSec) {
-                  expPill.className = "pill pill-warn";
-                  expPill.textContent = strings.kbExpired(dateStr);
-                } else if (daysLeft <= 3) {
-                  expPill.className = "pill pill-warn";
-                  expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
-                } else if (daysLeft <= 7) {
-                  expPill.className = "pill pill-caution";
-                  expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
-                } else {
-                  expPill.className = "pill pill-ok";
-                  expPill.textContent = strings.kbDaysLeft(dateStr, daysLeft);
-                }
-              }
-              badges.appendChild(expPill);
-
-              if (hasNotBefore && notBefore > nowSec) {
+              if (Number(key.chain_not_before) > nowSec) {
                 const nyv = document.createElement("span");
                 nyv.className = "pill pill-caution";
                 nyv.textContent = strings.kbNotYetValid;
                 badges.appendChild(nyv);
               }
+              badges.appendChild(buildExpiryPill(key.chain_not_after, strings));
               khead.append(algStrong, badges);
               card.appendChild(khead);
 
@@ -2052,15 +2031,15 @@
               subjLine.textContent = `${strings.kbLeafSubject}: ${leaf.subject || "-"}`;
               meta.appendChild(subjLine);
               const provCert = certs.find((c) => c && c.provisioning && typeof c.provisioning === "object" && !Array.isArray(c.provisioning));
-              const provEl = provCert ? buildProvisioningBlock(provCert.provisioning, strings) : null;
-              if (provEl) meta.appendChild(provEl);
+              const provEl = provCert ? buildProvisioningBlock(provCert.provisioning, strings, f === activeFile ? certBoot : "") : null;
               const serLine = document.createElement("div");
               serLine.className = "kb-key-mono";
               serLine.textContent = `${strings.kbSerial}: ${leaf.serial || "-"}`;
-              const expLine = document.createElement("div");
-              expLine.className = "kb-key-mono";
-              expLine.textContent = `${strings.kbChainExpiry}: ${dateStr}`;
-              meta.append(serLine, expLine);
+              const idLine = document.createElement("div");
+              idLine.className = "kb-key-mono";
+              idLine.textContent = strings.kbDeviceId(kb.device_id);
+              meta.append(serLine, idLine);
+              if (provEl) meta.appendChild(provEl);
               card.appendChild(meta);
 
               if (certs.length > 0) {
@@ -2113,7 +2092,6 @@
     const visible = sb.omk === "1";
 
     document.getElementById("sb-title").textContent = strings.sbTitle;
-    document.getElementById("sb-card-desc").textContent = strings.sbCardDesc;
     const off = s.strongbox_off;
     const enabled = off.enabled === "1";
     const applied = off.state === "active" || (off.state === "partial" && off.preload === "ACTIVE");
@@ -2126,8 +2104,13 @@
     document.getElementById("sb-off-title").textContent = strings.sbOffTitle;
     document.getElementById("sb-off-desc").textContent = strings.sbOffDesc;
     document.getElementById("sb-off-row").classList.toggle("sb-dimmed", !enabled && Boolean(gate));
-    document.getElementById("sb-off-status").textContent =
-      `${strings.sbOffStatus[off.state]} · VINTF=${off.vintf || "-"}, PM=${off.pm || "-"}, SM=${off.sm || "-"}, hal=${off.citadel || "-"}, keystore2=${off.ks2 || "-"}, preload=${off.preload || "-"}`;
+    const offStatus = document.getElementById("sb-off-status");
+    offStatus.textContent = strings.sbOffStatus[off.state];
+    offStatus.className = `pill ${applied ? "pill-ok" : "pill-caution"}`;
+    document.getElementById("sb-off-details-summary").textContent = strings.kbDetails;
+    document.getElementById("sb-off-details").classList.toggle("hidden", off.state === "off");
+    document.getElementById("sb-off-parts").textContent =
+      `VINTF=${off.vintf || "-"}, PM=${off.pm || "-"}, SM=${off.sm || "-"}, hal=${off.citadel || "-"}, keystore2=${off.ks2 || "-"}, preload=${off.preload || "-"}`;
     const gateNote = document.getElementById("sb-off-gating");
     const reason = ["unsupported", "conflict", "failed"].includes(off.state) ? off.reason || gate : gate;
     gateNote.textContent = strings.sbOffGating[off.state === "failed" && reason === "wrapper" ? "wrapperFailed" : reason] || "";
@@ -2159,8 +2142,6 @@
       document.getElementById("sb-gating-note").textContent = msg;
       return;
     }
-
-    document.getElementById("sb-status-label").textContent = strings.sbStatusLabel;
 
     let statusText = strings.sbStatusNone;
     let pillText = strings.sbPillNone;
@@ -2304,7 +2285,16 @@
     const greenToggle = document.getElementById("sheet-green-toggle");
     greenToggle.defaultChecked = info.isGreen;
     greenToggle.checked = info.isGreen;
-    greenToggle.disabled = state.mutating;
+    const support = greenSupport();
+    greenToggle.disabled = state.mutating || !canToggleGreen(pkgObj);
+    document.getElementById("sheet-green-row").classList.toggle("is-unsupported", !canToggleGreen(pkgObj));
+    document.getElementById("sheet-green-note").classList.toggle("hidden", support === "ok");
+    document.getElementById("sheet-green-note-text").textContent = support === "ok"
+      ? ""
+      : `${info.isGreen && !["checking", "unknown"].includes(support) ? `${strings.greenInactive} ` : ""}${strings.greenBlocked[support]}`;
+    const kernelBtn = document.getElementById("sheet-green-open-kernel");
+    kernelBtn.textContent = strings.greenOpenKernel;
+    kernelBtn.classList.toggle("hidden", support === "checking" || support === "missing");
     greenToggle.onchange = () => togglePackageGreen(pkgObj, greenToggle.checked);
 
     const modeBox = document.getElementById("sheet-green-mode-box");
@@ -2314,7 +2304,7 @@
     if (modeBox && btnOctet && btnDer && modeHint) {
       const brps = state.rkpDiag.data?.counters?.brps;
       const derBlocked = typeof brps === "number" && brps > 0 && brps < 5;
-      modeBox.classList.toggle("hidden", !info.isGreen);
+      modeBox.classList.toggle("hidden", !info.isGreen || support !== "ok");
       btnOctet.textContent = strings.greenModeOctet;
       btnDer.textContent = strings.greenModeDer;
       btnOctet.classList.toggle("active", info.greenMode !== "der");
@@ -2414,7 +2404,7 @@
     sheet.focus({ preventScroll: true });
     document.querySelector(".app-shell").inert = true;
     if (!sheetHistory.leaving) enterSheetHistory();
-    // The DER option depends on the breakpoint count from the diagnostics.
+    // The green switch and its DER option depend on the diagnostics.
     const diag = state.rkpDiag;
     if (window.ksu && !diag.data && !diag.loading) loadRkpDiag();
   }
@@ -2503,7 +2493,6 @@
       }
       if (next) state.snapshot.greenMap.set(pkg, defaultMode);
       else state.snapshot.greenMap.delete(pkg);
-      pkgObj.isGreen = next;
       renderAll();
       showToast(next ? strings.toastGreenOn : strings.toastGreenOff);
     } catch (err) {
@@ -2527,7 +2516,6 @@
         await execRoot(ctrlCmd(["green-set", pkg, norm]));
       }
       state.snapshot.greenMap.set(pkg, norm);
-      pkgObj.isGreen = true;
       renderAll();
       showToast(norm === "der" ? strings.toastGreenModeDer : strings.toastGreenModeOctet);
     } catch (err) {
@@ -2774,25 +2762,44 @@
     });
   }
 
-  function getSelectedCertBootState() {
-    const info = state.keyboxInfo;
-    if (!info || !Array.isArray(info.files) || info.files.length === 0) {
-      return { kind: "none", value: null };
-    }
-    const activePath = (state.snapshot && state.snapshot.runtime && state.snapshot.runtime.keybox_path) || "";
-    const file = info.files.find((f) => f && f.path && f.path === activePath) || info.files[0];
-    if (!file || !Array.isArray(file.keys)) return { kind: "missing", value: null };
-    for (const key of file.keys) {
-      const certs = key && Array.isArray(key.certs) ? key.certs : [];
-      for (const c of certs) {
-        if (c && c.provisioning && typeof c.provisioning === "object" && !Array.isArray(c.provisioning)) {
-          if (c.provisioning["8"] !== undefined && c.provisioning["8"] !== null && String(c.provisioning["8"]) !== "") {
-            return { kind: "ok", value: String(c.provisioning["8"]) };
-          }
-        }
+  function getActiveKeyboxFile() {
+    const files = (state.keyboxInfo && state.keyboxInfo.files) || [];
+    const activePath = state.snapshot.runtime.keybox_path;
+    return (Array.isArray(files) && files.find((f) => f && f.path && f.path === activePath)) || null;
+  }
+
+  function getFileKeys(file) {
+    if (!file) return [];
+    const groups = Array.isArray(file.keyboxes) && file.keyboxes.length > 0 ? file.keyboxes : [file];
+    return groups.flatMap((kb) => (kb && Array.isArray(kb.keys) ? kb.keys : []));
+  }
+
+  function getActiveBootState() {
+    const states = new Set();
+    for (const key of getFileKeys(getActiveKeyboxFile())) {
+      for (const cert of (Array.isArray(key.certs) ? key.certs : [])) {
+        const value = cert && cert.provisioning && cert.provisioning["8"];
+        if (value != null && value !== "") states.add(String(value));
       }
     }
-    return { kind: "missing", value: null };
+    return [...states].join(" / ");
+  }
+
+  // Whether the running kernel can apply Green RKP: "ok", or why not.
+  function greenSupport() {
+    const { data, error } = state.rkpDiag;
+    if (!window.ksu) return "ok";
+    if (state.snapshot.conf.rkpvb_stopped === "1") return "stopped";
+    if (state.snapshot.conf.rkpvb_supported === "1") return "ok";
+    if (!data) return error ? "unknown" : "checking";
+    if (data.interface !== "missing" || data.source === "builtin" || data.source === "lkm_loaded") return "unknown";
+    if (data.lkm_available) return "load";
+    return data.source === "unsupported" ? "missing" : "unknown";
+  }
+
+  // A selected app can always be deselected.
+  function canToggleGreen(pkgObj) {
+    return greenSupport() === "ok" || state.snapshot.greenMap.has(pkgObj.packageName);
   }
 
   function renderRkpDiagCard() {
@@ -2809,7 +2816,7 @@
     const hasActiveSupport = supported || isBuiltin || isLkmLoaded || (Boolean(data) && data.interface === "available");
 
     const badgeEl = document.getElementById("rkp-diag-badge");
-    const pendingRebootUnload = isLkmLoaded && data.autoload === false && data.permanent === true;
+    const pendingRebootUnload = Boolean(data) && data.stopped === true;
     if (badgeEl) {
       if (isBuiltin) {
         badgeEl.className = "pill pill-ok";
@@ -2826,6 +2833,9 @@
       } else if (data && data.source === "unsupported") {
         badgeEl.className = "pill pill-muted";
         badgeEl.textContent = strings.rkpDiagSources.unsupported;
+      } else if (data && data.interface === "available") {
+        badgeEl.className = "pill pill-tonal";
+        badgeEl.textContent = strings.rkpDiagInterfaces.available;
       } else if (data) {
         badgeEl.className = "pill pill-muted";
         badgeEl.textContent = strings.rkpDiagBadgeNotLoaded;
@@ -2838,21 +2848,6 @@
     recheckBtn.textContent = diag.loading ? strings.rkpDiagChecking : strings.rkpDiagRecheck;
     recheckBtn.disabled = diag.loading || state.mutating;
 
-    const [vbTitle, vbDesc] = strings.confLabels.green_vbstate;
-    const vbTitleEl = document.getElementById("rkp-vbstate-title");
-    const vbDescEl = document.getElementById("rkp-vbstate-desc");
-    const vbToggle = document.getElementById("rkp-vbstate-toggle");
-    if (vbTitleEl && vbDescEl && vbToggle) {
-      vbTitleEl.textContent = vbTitle;
-      vbDescEl.textContent = vbDesc;
-      const vbEnabled = state.snapshot.conf.green_vbstate === "1" && !pendingRebootUnload;
-      if (!state.mutating) {
-        vbToggle.defaultChecked = vbEnabled;
-        vbToggle.checked = vbEnabled;
-      }
-      vbToggle.disabled = state.mutating || !supported || pendingRebootUnload;
-    }
-
     const lkmRow = document.getElementById("rkp-diag-lkm-row");
     const lkmBtn = document.getElementById("btn-rkp-load-lkm");
     const unloadBtn = document.getElementById("btn-rkp-unload-lkm");
@@ -2863,11 +2858,14 @@
       lkmHint.classList.add("hidden");
       if (isBuiltin) {
         lkmRow.classList.add("hidden");
-      } else if (isLkmLoaded) {
+        lkmHint.textContent = strings.rkpDiagHintBuiltin;
+        lkmHint.classList.toggle("hidden", data.writable !== true);
+      } else if (isLkmLoaded || pendingRebootUnload) {
         lkmRow.classList.remove("hidden");
-        if (!data.autoload && data.permanent) {
+        lkmHint.classList.remove("hidden");
+        if (pendingRebootUnload) {
           lkmBtn.classList.remove("hidden");
-          lkmBtn.textContent = strings.rkpDiagReenableLkm;
+          lkmBtn.textContent = strings.rkpDiagStartLkm;
           lkmBtn.disabled = diag.loading || state.mutating;
           lkmHint.textContent = strings.rkpDiagLkmHintDisabledReboot;
         } else if (!data.autoload) {
@@ -2877,14 +2875,14 @@
           lkmBtn.classList.remove("hidden");
           lkmBtn.textContent = strings.rkpDiagReenableLkm;
           lkmBtn.disabled = diag.loading || state.mutating;
-          lkmHint.textContent = strings.rkpDiagLkmHintDisabledReboot;
+          lkmHint.classList.add("hidden");
         } else {
           unloadBtn.classList.remove("hidden");
           unloadBtn.textContent = strings.rkpDiagUnloadLkm;
           unloadBtn.disabled = diag.loading || state.mutating;
           lkmHint.textContent = strings.rkpDiagLkmHintLoaded;
+          lkmHint.classList.toggle("hidden", data.safe_mode === true || data.writable !== true);
         }
-        lkmHint.classList.remove("hidden");
       } else if (data && !hasActiveSupport) {
         lkmRow.classList.remove("hidden");
         lkmBtn.classList.remove("hidden");
@@ -2911,11 +2909,6 @@
       warnEl.classList.add("hidden");
     }
 
-    const certBoot = getSelectedCertBootState();
-    let certBootText = strings.rkpDiagNotSelected;
-    if (certBoot.kind === "ok") certBootText = certBoot.value;
-    else if (certBoot.kind === "missing") certBootText = strings.rkpDiagNoBootState;
-
     const sourceText = data
       ? (strings.rkpDiagSources[data.source] || strings.rkpDiagUnknown)
       : (diag.loading ? strings.rkpDiagChecking : strings.rkpDiagUnknown);
@@ -2930,19 +2923,6 @@
     const devBootText = (data && data.device_boot_state) ? String(data.device_boot_state) : strings.rkpDiagUnknown;
     const checkedText = (data && data.checked_at) ? String(data.checked_at) : "-";
 
-    const rows = [
-      [strings.rkpDiagKernel, (data && data.kernel_release) || "-"],
-      [strings.rkpDiagSource, sourceText],
-    ];
-    if (data && !isBuiltin) {
-      const autoText = data.safe_mode
-        ? strings.rkpDiagAutoloadSafe
-        : (data.autoload ? strings.rkpDiagAutoloadOn : strings.rkpDiagAutoloadOff);
-      rows.push([strings.rkpDiagAutoload, autoText]);
-    }
-    rows.push([strings.rkpDiagCertBoot, certBootText]);
-    fillKvGrid("rkp-diag-grid", rows);
-
     const detailsEl = document.getElementById("rkp-diag-details");
     const summaryEl = document.getElementById("rkp-diag-details-summary");
     const evEl = document.getElementById("rkp-diag-evidence");
@@ -2956,6 +2936,13 @@
         div.textContent = `${label}: ${value}`;
         evEl.appendChild(div);
       };
+      addLine(strings.rkpDiagKernel, data.kernel_release || "-");
+      addLine(strings.rkpDiagSource, sourceText);
+      if (!isBuiltin) {
+        addLine(strings.rkpDiagAutoload, data.safe_mode
+          ? strings.rkpDiagAutoloadSafe
+          : (data.autoload ? strings.rkpDiagAutoloadOn : strings.rkpDiagAutoloadOff));
+      }
       addLine(strings.rkpDiagInterface, ifaceText);
       addLine(strings.rkpDiagWritable, writableText);
       addLine(strings.rkpDiagDeviceBoot, devBootText);
@@ -2999,6 +2986,8 @@
         throw new Error("Invalid rkpvb-diag response");
       }
       state.rkpDiag.data = data;
+      state.snapshot.conf.rkpvb_supported = data.writable === true ? "1" : "0";
+      state.snapshot.conf.rkpvb_stopped = data.stopped === true ? "1" : "0";
       state.rkpDiag.error = "";
       state.rkpDiag.stale = false;
     } catch (err) {
@@ -3010,6 +2999,7 @@
         state.rkpDiag.loading = false;
         renderSettingsAndLogs();
         renderRkpDiagCard();
+        renderAppsList();
         if (state.activePkg && !state.mutating) openSheet(state.activePkg);
       }
     }
@@ -3020,7 +3010,7 @@
     renderHeaderAndHero();
     renderFilterChips();
     renderAppsList();
-    renderOverview();
+    renderStatusCard();
     renderKeyboxTab();
     renderSettingsAndLogs(compLog);
     renderRkpDiagCard();
@@ -3155,6 +3145,7 @@
         } finally {
           state.mutating = false;
           syncMutatingState();
+          if (state.activePkg) openSheet(state.activePkg);
         }
       };
     });
@@ -3181,8 +3172,8 @@
         renderBatchControls();
         if (state.tab === "keybox") {
           if (!state.keyboxInfoLoading) loadKeyboxInfo();
-          if (window.ksu) loadRkpDiag();
         } else if (state.tab === "settings" && window.ksu) {
+          loadRkpDiag();
           const comp = await readCompanionLog();
           renderSettingsAndLogs(comp);
         }
@@ -3204,6 +3195,7 @@
       await refreshAll(true, true);
       if (state.tab === "keybox") {
         await loadKeyboxInfo(revPending || revSeq !== state.revocationSeq);
+      } else if (state.tab === "settings") {
         await loadRkpDiag();
       }
     };
@@ -3364,7 +3356,7 @@
       });
     };
 
-    bindMutation(["btn-hot-apply-top", "btn-hot-apply", "btn-hot-apply-kb"], async () => {
+    bindMutation(["btn-hot-apply-top", "btn-hot-apply-kb"], async () => {
       const panels = document.querySelectorAll(".hot-apply-output");
       clearHotApplyOutput();
       try {
@@ -3526,27 +3518,6 @@
       };
     }
 
-    const vbToggleEl = document.getElementById("rkp-vbstate-toggle");
-    if (vbToggleEl) {
-      bindMutation(["rkp-vbstate-toggle"], async () => {
-        const conf = state.snapshot.conf;
-        const next = vbToggleEl.checked ? "1" : "0";
-        try {
-          if (window.ksu) {
-            await execRoot(ctrlCmd(["patch-conf", `green_vbstate=${next}`]));
-          }
-          conf.green_vbstate = next;
-          vbToggleEl.defaultChecked = next === "1";
-          await refreshAll(true);
-          await loadRkpDiag();
-          showToast(next === "1" ? t().rkpDiagSwitchOnToast : t().rkpDiagSwitchOffToast);
-        } catch (err) {
-          vbToggleEl.checked = conf.green_vbstate === "1";
-          await showHotApplyError(err);
-        }
-      }, "onchange");
-    }
-
     const loadLkmBtn = document.getElementById("btn-rkp-load-lkm");
     if (loadLkmBtn) {
       bindMutation(["btn-rkp-load-lkm"], async () => {
@@ -3608,6 +3579,11 @@
     });
 
     document.getElementById("sheet-close-btn").onclick = closeSheet;
+    document.getElementById("sheet-green-open-kernel").onclick = () => {
+      closeSheet();
+      document.querySelector('.nav-item[data-tab="settings"]').click();
+      document.getElementById("rkp-diag-card").scrollIntoView({ block: "center" });
+    };
     document.getElementById("sheet-backdrop").onclick = (ev) => {
       if (ev.target.id === "sheet-backdrop") closeSheet();
     };

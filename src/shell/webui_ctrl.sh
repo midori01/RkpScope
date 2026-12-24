@@ -28,6 +28,7 @@ RKPVB_RMMOD="${RKP_RKPVB_RMMOD:-/system/bin/rmmod}"
 RKPVB_AUTOLOAD_FLAG="$STATE_DIR/rkpvb_lkm_autoload"
 RKPVB_BOOTING_FLAG="$STATE_DIR/.rkpvb_lkm_booting"
 RKPVB_SAFE_FLAG="$STATE_DIR/rkpvb_lkm_safe"
+RKPVB_STOPPED_FLAG="$STATE_DIR/.rkpvb_lkm_stopped"
 COMPANION_LOG="$STATE_DIR/companion.log"
 STATUS_LOG="$MODDIR/status.log"
 MODPROP="$MODDIR/module.prop"
@@ -97,7 +98,8 @@ rewrite_list() {
   shift
   ensure_state_dir || return 1
   list_body=$("$RKPCTL" list-edit "$list_file" "$@") || return 1
-  if [ -z "$list_body" ]; then
+  # Without a green list the bundled defaults come back, so keep an empty one.
+  if [ -z "$list_body" ] && [ "$list_file" != "$GREEN_LIST" ]; then
     rm -f "$list_file"
   else
     write_file_atomic "$list_file" "$list_body
@@ -154,7 +156,6 @@ load_conf_vars() {
   sync_omk=1
   spoof_vendor=0
   debug=0
-  green_vbstate=1
   if [ -r "$CONF_FILE" ]; then
     while IFS= read -r raw || [ -n "$raw" ]; do
       raw=$(printf '%s' "$raw" | tr -d '\r')
@@ -162,7 +163,6 @@ load_conf_vars() {
         sync_omk=0|sync_omk=1) sync_omk="${raw#*=}" ;;
         spoof_vendor=0|spoof_vendor=1) spoof_vendor="${raw#*=}" ;;
         debug=0|debug=1) debug="${raw#*=}" ;;
-        green_vbstate=0|green_vbstate=1) green_vbstate="${raw#*=}" ;;
       esac
     done < "$CONF_FILE"
   fi
@@ -170,8 +170,7 @@ load_conf_vars() {
 
 read_conf_summary() {
   load_conf_vars
-  printf 'sync_omk=%s\nspoof_vendor=%s\ndebug=%s\ngreen_vbstate=%s\n' \
-    "$sync_omk" "$spoof_vendor" "$debug" "$green_vbstate"
+  printf 'sync_omk=%s\nspoof_vendor=%s\ndebug=%s\n' "$sync_omk" "$spoof_vendor" "$debug"
 }
 
 read_state_field() {
@@ -353,7 +352,6 @@ apply_conf_change() {
   p_sync="${2:-}"
   p_vend="${3:-}"
   p_dbg="${4:-}"
-  p_green="${5:-}"
 
   ensure_state_dir || exit 1
   rkp_lock_acquire 30 || { echo "Busy: another operation is still running; try again." >&2; exit 1; }
@@ -379,12 +377,10 @@ apply_conf_change() {
   conf_body=""
   case "$conf_action" in
     set)
-      load_conf_vars
       conf_body="# RKP Scope user configuration
 sync_omk=${p_sync}
 spoof_vendor=${p_vend}
 debug=${p_dbg}
-green_vbstate=${green_vbstate}
 "
       write_file_atomic "$CONF_FILE" "$conf_body" 0644 || exit 1
       ;;
@@ -393,12 +389,10 @@ green_vbstate=${green_vbstate}
       [ -n "$p_sync" ] && sync_omk="$p_sync"
       [ -n "$p_vend" ] && spoof_vendor="$p_vend"
       [ -n "$p_dbg" ] && debug="$p_dbg"
-      [ -n "$p_green" ] && green_vbstate="$p_green"
       conf_body="# RKP Scope user configuration
 sync_omk=${sync_omk}
 spoof_vendor=${spoof_vendor}
 debug=${debug}
-green_vbstate=${green_vbstate}
 "
       write_file_atomic "$CONF_FILE" "$conf_body" 0644 || exit 1
       ;;
@@ -576,10 +570,18 @@ rkpvb_insmod_ko() {
   return 1
 }
 
+# The unloaded module stays in memory until the next reboot, so the flag holds
+# the id of the boot it belongs to.
+rkpvb_stopped() {
+  stopped_id=$(cat "$RKPVB_STOPPED_FLAG" 2>/dev/null)
+  [ -n "$stopped_id" ] && [ "$stopped_id" = "$(cat "$RKPVB_BOOT_ID" 2>/dev/null)" ]
+}
+
 rkpvb_load_lkm() {
   ensure_state_dir || true
   rm -f "$RKPVB_SAFE_FLAG" 2>/dev/null || true
   if [ "$(rkpvb_read_config_state)" = "y" ]; then
+    rm -f "$RKPVB_STOPPED_FLAG"
     rkpvb_sync >/dev/null 2>&1 || true
     printf 'already_builtin\n'
     return 0
@@ -589,6 +591,7 @@ rkpvb_load_lkm() {
       write_file_atomic "$RKPVB_AUTOLOAD_FLAG" "1
 " 0644 || true
     fi
+    rm -f "$RKPVB_STOPPED_FLAG"
     rkpvb_sync >/dev/null 2>&1 || true
     printf 'already_available\n'
     return 0
@@ -601,6 +604,7 @@ rkpvb_load_lkm() {
       if [ -r "$RKPVB_STATUS" ] || [ "$(rkpvb_read_lkm_state)" = "loaded" ]; then
         write_file_atomic "$RKPVB_AUTOLOAD_FLAG" "1
 " 0644 || true
+        rm -f "$RKPVB_STOPPED_FLAG"
         rkpvb_sync >/dev/null 2>&1 || true
         printf 'loaded %s\n' "$(basename "$ko_file")"
         return 0
@@ -616,6 +620,12 @@ rkpvb_load_lkm() {
 }
 
 rkpvb_unload_lkm() {
+  ensure_state_dir || return 1
+  if [ "$(rkpvb_read_lkm_state)" = "loaded" ]; then
+    stopped_id=$(cat "$RKPVB_BOOT_ID" 2>/dev/null)
+    [ -n "$stopped_id" ] && write_file_atomic "$RKPVB_STOPPED_FLAG" "$stopped_id
+" 0644 || { echo "Failed: could not save the stopped state" >&2; return 1; }
+  fi
   rm -f "$RKPVB_AUTOLOAD_FLAG" "$RKPVB_BOOTING_FLAG" "$RKPVB_SAFE_FLAG" 2>/dev/null || true
   # Immediately disarm breakpoints and clear targets so rkpvb is completely inert
   if [ -w "$RKPVB_ENABLE" ]; then
@@ -629,10 +639,12 @@ rkpvb_unload_lkm() {
     return 0
   fi
   if [ -x "$RKPVB_RMMOD" ] && "$RKPVB_RMMOD" rkpvb >/dev/null 2>&1; then
+    rm -f "$RKPVB_STOPPED_FLAG"
     printf 'unloaded\n'
     return 0
   fi
   if command -v rmmod >/dev/null 2>&1 && rmmod rkpvb >/dev/null 2>&1; then
+    rm -f "$RKPVB_STOPPED_FLAG"
     printf 'unloaded\n'
     return 0
   fi
@@ -866,6 +878,7 @@ rkpvb_diag_json() {
   printf '  "writable": %s,\n' "$diag_writable"
   printf '  "lkm_available": %s,\n' "$diag_lkm_avail"
   printf '  "autoload": %s,\n' "$diag_autoload"
+  printf '  "stopped": %s,\n' "$(if rkpvb_stopped; then echo true; else echo false; fi)"
   printf '  "safe_mode": %s,\n' "$diag_safe"
   printf '  "permanent": %s,\n' "$diag_perm"
   printf '  "reason": "%s",\n' "$diag_reason"
@@ -892,12 +905,7 @@ rkpvb_diag_json() {
 
 rkpvb_sync() {
   [ -w "$RKPVB_TARGETS" ] || return 0
-  load_conf_vars
-  if [ "$green_vbstate" = "0" ]; then
-    printf '0\n' > "$RKPVB_ENABLE" 2>/dev/null
-    printf '\n' > "$RKPVB_TARGETS" 2>/dev/null
-    return 0
-  fi
+  rkpvb_stopped && return 0
   ensure_state_dir || return 1
   rkpctl_ready || return 1
   rkpvb_pkgs_list="${RKP_RKPVB_PACKAGES_LIST:-/data/system/packages.list}"
@@ -917,7 +925,7 @@ rkpvb_sync() {
   if [ ! -s "$rkpvb_tgt_tmp" ]; then
     rm -f "$rkpvb_tgt_tmp"
     printf '\n' > "$RKPVB_TARGETS" 2>/dev/null
-    [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
+    [ -w "$RKPVB_ENABLE" ] && printf '0\n' > "$RKPVB_ENABLE" 2>/dev/null
     return 0
   fi
   # Resolve each package to its uid without binder IPC (`pm list packages -U`
@@ -982,11 +990,16 @@ rkpvb_sync() {
     # Scoped apps are listed but none resolved to a uid (e.g. data dirs not
     # ready yet during early boot); keep whatever is already programmed.
     rm -f "$rkpvb_out_tmp" "$rkpvb_fb_tmp"
+    rkpvb_stopped && return 0
     [ -w "$RKPVB_ENABLE" ] && printf '1\n' > "$RKPVB_ENABLE" 2>/dev/null
     return 0
   fi
   if run_awk '$3 == "der" { found=1 } END { exit found ? 0 : 1 }' "$rkpvb_out_tmp" 2>/dev/null; then
     rkpvb_has_der=1
+  fi
+  if rkpvb_stopped; then
+    rm -f "$rkpvb_out_tmp" "$rkpvb_fb_tmp"
+    return 0
   fi
   dd if="$rkpvb_out_tmp" of="$RKPVB_TARGETS" bs=4096 count=1 2>/dev/null
   rkpvb_rc=$?
@@ -1023,6 +1036,8 @@ case "$cmd" in
     printf '===CONF===\n'
     read_conf_summary
     if [ -w "$RKPVB_TARGETS" ]; then printf 'rkpvb_supported=1\n'; else printf 'rkpvb_supported=0\n'; fi
+    if rkpvb_stopped; then printf 'rkpvb_stopped=1\n'; else printf 'rkpvb_stopped=0\n'; fi
+    [ ! -f "$MODDIR/update" ] || printf 'update_pending=1\n'
     printf '===STATUS_LOG===\n'
     [ -r "$STATUS_LOG" ] && cat "$STATUS_LOG"
     printf '===PROPS===\n'
@@ -1175,19 +1190,11 @@ case "$cmd" in
         }
       '
     }
-    # Emit: <pkg>\t<is_system 1|0>\t<uid>\t<is_green 1|0>
-    green_flat=$(clean_list_file "$GREEN_LIST" | run_awk 'NF { print $1 }' | tr '\n' ' ')
+    # Emit: <pkg>\t<is_system 1|0>\t<uid>
     {
       emit_pm_group -s 1
       emit_pm_group -3 0
-    } | run_awk -v green_str="$green_flat" '
-      BEGIN {
-        FS = "\t"
-        n = split(green_str, arr, / +/)
-        for (i = 1; i <= n; i++) if (arr[i] != "") g[arr[i]] = 1
-      }
-      !seen[$1]++ { print $0 "\t" (($1 in g) ? 1 : 0) }
-    ' | sort
+    } | run_awk -F '\t' '!seen[$1]++' | sort
     ;;
 
   set-app)
@@ -1256,17 +1263,15 @@ case "$cmd" in
     patch_sync_omk=""
     patch_spoof_vendor=""
     patch_debug=""
-    patch_green_vbstate=""
     for kv in "$@"; do
       case "$kv" in
         sync_omk=0|sync_omk=1) patch_sync_omk="${kv#*=}" ;;
         spoof_vendor=0|spoof_vendor=1) patch_spoof_vendor="${kv#*=}" ;;
         debug=0|debug=1) patch_debug="${kv#*=}" ;;
-        green_vbstate=0|green_vbstate=1) patch_green_vbstate="${kv#*=}" ;;
         *) echo "invalid config arg: $kv" >&2; exit 2 ;;
       esac
     done
-    apply_conf_change patch "$patch_sync_omk" "$patch_spoof_vendor" "$patch_debug" "$patch_green_vbstate" || exit $?
+    apply_conf_change patch "$patch_sync_omk" "$patch_spoof_vendor" "$patch_debug" || exit $?
     ;;
 
   reset-conf)

@@ -32,6 +32,13 @@
     </header>
 
     <main id="main-content">
+      <div id="update-banner" class="info-banner hidden">
+        <div class="info-banner-text">
+          <strong id="update-title"></strong>
+          <p id="update-desc"></p>
+        </div>
+      </div>
+
       <!-- Tab: Apps -->
       <section id="tab-apps" class="tab-panel active">
         <div id="status-hero" class="hero-card">
@@ -42,7 +49,7 @@
             </div>
             <button id="btn-hot-apply-top" class="btn-tonal" type="button"></button>
           </div>
-          <div id="hero-meta" class="hero-meta"></div>
+          <div id="hero-grid" class="kv-grid hero-grid hidden"></div>
           <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
         </div>
 
@@ -98,30 +105,6 @@
         <button id="load-more-btn" class="btn-outlined full-width hidden" type="button"></button>
       </section>
 
-      <!-- Tab: Overview -->
-      <section id="tab-overview" class="tab-panel">
-        <div class="card">
-          <h2 id="ov-identity-title"></h2>
-          <div id="ov-identity-grid" class="kv-grid"></div>
-        </div>
-
-        <div class="card">
-          <h2 id="ov-scope-title"></h2>
-          <p id="ov-scope-desc" class="card-desc"></p>
-          <div id="ov-scope-grid" class="kv-grid"></div>
-        </div>
-
-        <div class="card">
-          <h2 id="ov-actions-title"></h2>
-          <p id="ov-actions-desc" class="card-desc"></p>
-          <div class="action-row">
-            <button id="btn-hot-apply" class="btn-filled" type="button"></button>
-            <button id="btn-scan-apps" class="btn-tonal" type="button"></button>
-          </div>
-          <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
-        </div>
-      </section>
-
       <!-- Tab: Keybox -->
       <section id="tab-keybox" class="tab-panel">
         <div id="kb-active-card" class="card">
@@ -140,6 +123,10 @@
           <div class="action-row kb-action-row">
             <button id="btn-check-revocation" class="btn-tonal" type="button"></button>
           </div>
+          <details class="kb-chain-details">
+            <summary id="kb-active-details-summary"></summary>
+            <div id="kb-active-path" class="kb-cert-line"></div>
+          </details>
           <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
         </div>
 
@@ -150,8 +137,10 @@
         </div>
 
         <div id="sb-card" class="card">
-          <h2 id="sb-title"></h2>
-          <p id="sb-card-desc" class="card-desc"></p>
+          <div class="card-head-row">
+            <h2 id="sb-title"></h2>
+            <span id="sb-off-status" class="pill pill-muted"></span>
+          </div>
           <label class="switch-row" id="sb-off-row">
             <div class="switch-label">
               <strong id="sb-off-title"></strong>
@@ -159,7 +148,6 @@
             </div>
             <input id="sb-off-toggle" type="checkbox">
           </label>
-          <p id="sb-off-status" class="card-desc"></p>
           <p id="sb-off-gating" class="card-desc hidden"></p>
           <p id="sb-off-reboot" class="card-desc hidden"></p>
           <p id="sb-off-auto" class="warn-box hidden"></p>
@@ -172,10 +160,7 @@
             <p id="sb-desc" class="card-desc"></p>
             <p id="sb-gating-note" class="card-desc hidden"></p>
             <div id="sb-content">
-              <div class="kv-item sb-status-box">
-                <div id="sb-status-label" class="kv-key"></div>
-                <div id="sb-status-text" class="kv-val"></div>
-              </div>
+              <div id="sb-status-text" class="sb-status-text"></div>
               <div id="sb-mfr-warn" class="warn-box hidden"></div>
               <div class="action-row">
                 <button id="btn-sb-generate" class="btn-filled" type="button"></button>
@@ -185,42 +170,23 @@
               <pre id="sb-output" class="log-pre hidden" aria-live="polite"></pre>
             </div>
           </div>
-        </div>
-
-        <div id="rkp-diag-card" class="card">
-          <div class="card-head-row">
-            <h2 id="rkp-diag-title"></h2>
-            <div class="mini-actions">
-              <span id="rkp-diag-badge" class="pill pill-muted hidden"></span>
-              <button id="btn-rkp-diag-recheck" class="chip-btn" type="button"></button>
-            </div>
-          </div>
-          <div id="rkp-diag-warn" class="warn-box hidden"></div>
-          <div class="switch-list">
-            <label class="switch-row" id="rkp-vbstate-row">
-              <div class="switch-label">
-                <strong id="rkp-vbstate-title"></strong>
-                <span id="rkp-vbstate-desc"></span>
-              </div>
-              <input id="rkp-vbstate-toggle" type="checkbox">
-            </label>
-          </div>
-          <div id="rkp-diag-grid" class="kv-grid"></div>
-          <details id="rkp-diag-details" class="kb-chain-details hidden">
-            <summary id="rkp-diag-details-summary"></summary>
-            <div id="rkp-diag-evidence" class="kb-chain-list"></div>
+          <details id="sb-off-details" class="kb-chain-details hidden">
+            <summary id="sb-off-details-summary"></summary>
+            <div id="sb-off-parts" class="kb-cert-line"></div>
           </details>
-          <p id="rkp-diag-lkm-hint" class="card-desc hidden"></p>
-          <div id="rkp-diag-lkm-row" class="action-row hidden">
-            <button id="btn-rkp-load-lkm" class="btn-filled-sm hidden" type="button"></button>
-            <button id="btn-rkp-unload-lkm" class="btn-outlined danger-text hidden" type="button"></button>
-          </div>
-          <pre id="rkp-diag-lkm-output" class="log-pre hidden" aria-live="polite"></pre>
         </div>
       </section>
 
       <!-- Tab: Settings & Logs -->
       <section id="tab-settings" class="tab-panel">
+        <div class="card">
+          <div class="card-head-row">
+            <h2 id="ov-title"></h2>
+            <button id="btn-scan-apps" class="chip-btn" type="button"></button>
+          </div>
+          <div id="ov-grid" class="kv-grid"></div>
+        </div>
+
         <div class="card">
           <h2 id="cfg-title"></h2>
           <p id="cfg-desc" class="card-desc"></p>
@@ -232,6 +198,27 @@
             <button id="btn-reset-lists" class="btn-outlined danger-text hidden" type="button"></button>
           </div>
           <pre class="log-pre hot-apply-output hidden" aria-live="polite"></pre>
+        </div>
+
+        <div id="rkp-diag-card" class="card">
+          <div class="card-head-row">
+            <h2 id="rkp-diag-title"></h2>
+            <div class="mini-actions">
+              <span id="rkp-diag-badge" class="pill pill-muted hidden"></span>
+              <button id="btn-rkp-diag-recheck" class="chip-btn" type="button"></button>
+            </div>
+          </div>
+          <div id="rkp-diag-warn" class="warn-box hidden"></div>
+          <p id="rkp-diag-lkm-hint" class="card-desc hidden"></p>
+          <div id="rkp-diag-lkm-row" class="action-row hidden">
+            <button id="btn-rkp-load-lkm" class="btn-filled-sm hidden" type="button"></button>
+            <button id="btn-rkp-unload-lkm" class="btn-outlined danger-text hidden" type="button"></button>
+          </div>
+          <details id="rkp-diag-details" class="kb-chain-details hidden">
+            <summary id="rkp-diag-details-summary"></summary>
+            <div id="rkp-diag-evidence" class="kb-chain-list"></div>
+          </details>
+          <pre id="rkp-diag-lkm-output" class="log-pre hidden" aria-live="polite"></pre>
         </div>
 
         <div class="card">
@@ -268,12 +255,6 @@
           <rect x="14" y="14" width="7" height="7" rx="1.5"/>
         </svg>
         <span data-i18n="navApps">Apps</span>
-      </button>
-      <button class="nav-item" data-tab="overview" type="button">
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-        </svg>
-        <span data-i18n="navOverview">Scope</span>
       </button>
       <button class="nav-item" data-tab="keybox" type="button">
         <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -323,6 +304,10 @@
         </div>
         <input id="sheet-green-toggle" type="checkbox">
       </label>
+      <div id="sheet-green-note" class="warn-box caution green-note hidden">
+        <span id="sheet-green-note-text"></span>
+        <button id="sheet-green-open-kernel" class="btn-filled-sm hidden" type="button"></button>
+      </div>
 
       <div id="sheet-green-mode-box" class="green-mode-box hidden">
         <div class="green-mode-seg" role="radiogroup">

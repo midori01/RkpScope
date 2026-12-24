@@ -44,9 +44,10 @@ STRONG** through **Keystore scope-aware** per-process restoration.
   via `DLCLOSE_MODULE_LIBRARY` with no hooks (`android.os.Build` fields are
   only rewritten after a live keybox switch).
 - **Built-in WebUI (KernelSU / APatch / WebUI-X)**: Material You WebUI (`webroot/`)
-  with a 4-tab layout (**Apps**, **Scope**, **Keybox**, **Settings**)
+  with a 3-tab layout (**Apps**, **Keybox**, **Settings**)
   to search installed apps (by app name, package name, or UID), filter across
-  `All`, `Detectors`, `Scope`, `Custom`, `User`, `Google`, and `System` chips,
+  `All`, `Detectors`, `Green RKP`, `Scope`, `Custom`, `User`, `Google`, and
+  `System` chips,
   manage per-app choices (**Auto (recommended)**, **Force stock OEM**, **Keep
   keybox OEM**, and **Advanced: Stock OEM + SystemProperties hooks**; single or
   batch multi-select with **Auto** / **Force stock** / **Keep keybox** and
@@ -78,17 +79,18 @@ Per-app choices in the WebUI:
 ## Keybox Tab
 
 - **Active keybox**: Shows the active Keystore provider (`Oh My Keymint`,
-  `TrickyStore`, or `TEESimulator`), `keybox_path`, and detected RKP `map[3]`
-  manufacturer (or whether the file is non-RKP / has no `map[3]` manufacturer).
+  `TrickyStore`, or `TEESimulator`), detected RKP `map[3]` manufacturer (or
+  whether the file is non-RKP / has no `map[3]` manufacturer), the earliest
+  certificate expiry, and the verified boot state recorded when the keybox was
+  provisioned. The file path is under **Details**.
 - **Certificates & expiry**: Inspects the active keybox (and OMK
-  `keybox_strongbox.xml` when present) via `rkpctl`, listing each key's
-  certificate chain (`ecdsa` / `rsa`) with leaf subject, serial, issuer, and
-  validity dates. Chain expiry is the earliest expiry date across all
+  `keybox_strongbox.xml` when present) via `rkpctl`, with one row per key
+  (`ecdsa` / `rsa`). Tap a row for the leaf subject, serial, issuers and
+  validity dates of its chain. Chain expiry is the earliest expiry date across all
   certificates in the chain, shown with days left (amber within 7 days, red
-  within 3 days or when expired, plus a badge if not yet valid). It also
-  displays each chain's RKP provisioning info (manufacturer, build approval,
-  patch level, and verified boot state at provisioning) and warns when the
-  keybox was provisioned with a non-green boot state.
+  within 3 days or when expired, plus a badge if not yet valid). A row also
+  holds the chain's RKP provisioning info (manufacturer, build approval, patch
+  level).
 - **Check revocation**: Manual only — runs only when you tap **Check
   revocation** and never at boot or on tab open. Connects over HTTPS to
   Google's attestation revocation list
@@ -173,8 +175,11 @@ On KernelSU whose installer supports hot install (`KSU_HAS_HOT_INSTALL`), the
 update is applied right away in app mode when the active module is enabled,
 has run this boot, has no pending removal, and its `arm64-v8a.so` is
 byte-identical to the update's library. Hot install is skipped while
-Disable StrongBox is applied in the current boot. Other managers or conditions
-need a reboot.
+Disable StrongBox is applied in the current boot.
+
+Otherwise, when installed from the manager over a running module, the new WebUI
+and its scripts are still available right away, and the WebUI asks for the
+reboot that finishes the update.
 
 ## Why this is needed
 
