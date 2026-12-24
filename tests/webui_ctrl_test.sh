@@ -343,6 +343,12 @@ mv "$K/boot_id" "$K/no_boot_id"
 run ctrl rkpvb-unload-lkm
 same "unload without a boot id" "$rc $(ls "$STATE/rkpvb_lkm_autoload")" "1 $STATE/rkpvb_lkm_autoload"
 mv "$K/no_boot_id" "$K/boot_id"
+mv "$K/enable" "$K/enable.bak"
+mkdir "$K/enable"
+run ctrl rkpvb-unload-lkm
+same "unload that cannot turn it off" "$rc $(find "$STATE" -name .rkpvb_lkm_stopped)" "1 "
+rmdir "$K/enable"
+mv "$K/enable.bak" "$K/enable"
 ok rkpvb-unload-lkm
 same "unload" "$out $(cat "$K/enable")" "disabled_until_reboot 0"
 [ ! -f "$STATE/rkpvb_lkm_autoload" ] || fail "unload kept autoload"

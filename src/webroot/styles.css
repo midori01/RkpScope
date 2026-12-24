@@ -639,6 +639,10 @@ button:not(:disabled):active {
   margin-top: 5px;
 }
 
+.card:focus {
+  outline: none;
+}
+
 .card h2 {
   margin: 0 0 8px;
   font-size: 16px;
@@ -704,6 +708,7 @@ button:not(:disabled):active {
 
 .kv-val .pill {
   white-space: normal;
+  word-break: keep-all;
   border-radius: 12px;
 }
 

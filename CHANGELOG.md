@@ -1,5 +1,16 @@
 # Changelog
 
+## 2.0.0
+
+- Redesigned the WebUI with three tabs (**Apps**, **Keybox**, **Settings**) and a compact bottom bar. The former Scope tab is now the **Runtime status** card in Settings.
+- **Apps**: the top card shows which manufacturer the RKP keybox uses and which one other apps see.
+- **Keybox**: three cards instead of four. The active keybox shows its earliest expiry and the boot state at issuance, certificates take one row per key, and technical details open on tap.
+- **Green RKP**: removed the master switch; the feature is on while at least one app is selected. If the switch was off, the update clears the app list so that it stays off. Removing the last app no longer brings the default apps back.
+- **Green RKP** is disabled with a reason while the kernel cannot apply it, with a shortcut to the **Kernel support (rkpvb)** card in Settings, where the LKM is loaded and unloaded.
+- After unloading the rkpvb LKM, changing settings no longer turns it on again before the reboot.
+- Updates that need a reboot make the new WebUI available at once and show a reminder to reboot. This also covers updates while StrongBox is disabled.
+- The module list shows a short, readable status, such as `✅ realme · Oh My Keymint · Protecting GMS and Pixel apps`. `status.log` keeps the details.
+
 ## 1.14.0
 
 - Moved keybox, certificate, OMK config, scope, and package list handling from separate awk, C++, and Java implementations into one dependency-free Rust library, shared by the shell scripts (through the new `bin/rkpctl`) and the Zygisk companion. If `rkpctl` cannot run, boot alignment and Hot Apply stop without changing anything.

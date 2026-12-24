@@ -255,6 +255,8 @@ update() {
     . "$1"; echo "hot=${MODULE_HOT_INSTALL_REQUEST:-}"' _ "$TMP/customize.sh" 2>/dev/null
 }
 before="$(contents)"
+printf 'debug=1\ngreen_vbstate=0\n' > "$STATE/user.conf"
+echo com.duck > "$STATE/user_green.list"
 for fault in 'cp */.update/post-fs-data.sh' 'mv */webui_ctrl.sh' 'mv */rkp_scope/action.sh'; do
   fail_at ${fault% *} "${fault#* }"
   run update
@@ -266,7 +268,10 @@ mv "$new/webroot/app.js" "$new/none"
 run update
 same "update, incomplete: files" "$(contents)" "$before"
 mv "$new/none" "$new/webroot/app.js"
+same "update: Green RKP stays off" "$(cat "$STATE/user.conf" "$STATE/user_green.list")" debug=1
+echo com.duck > "$STATE/user_green.list"
 run update
+same "update: Green RKP is switched off only once" "$(cat "$STATE/user_green.list")" com.duck
 same "update: message" "$(tail -n 2 <<<"$out")" $'- The new WebUI is ready now. Reboot to finish the update.\nhot='
 same "update: kept until the reboot" "$(contents | grep -v ':new$')" \
   $'./bin/omk_db_clean:rkp_scope\n./lib/libomk_nosb.so:rkp_scope\n./module.prop:rkp_scope\n./zygisk/arm64-v8a.so:rkp_scope'

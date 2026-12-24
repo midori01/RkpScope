@@ -82,10 +82,11 @@
       restartApp: "Force-stop App",
       updatePendingTitle: "Reboot to finish the update",
       updatePendingDesc: "Some changes take effect only after the reboot.",
+      heroFailed: "Could not apply. See Logs in Settings",
       heroInactive: "No RKP manufacturer in the keybox",
       heroHeadline: "Manufacturers in use",
       heroRkp: "RKP keybox",
-      heroRkpNote: "Play Integrity, attestation, detectors",
+      heroRkpNote: "Play Integrity, scoped attestation, detectors",
       heroStock: "Stock",
       heroStockNote: "Other apps by default",
       appsCount: (shown, total) => `Showing ${shown} of ${total} apps`,
@@ -424,10 +425,11 @@
       restartApp: "アプリを強制停止",
       updatePendingTitle: "再起動すると更新が完了します",
       updatePendingDesc: "一部の変更は再起動後に有効になります。",
+      heroFailed: "適用できませんでした。設定のログを確認してください",
       heroInactive: "keybox に RKP メーカー情報がありません",
       heroHeadline: "使用中のメーカー",
       heroRkp: "RKP keybox",
-      heroRkpNote: "Play Integrity・構成証明・検出アプリ",
+      heroRkpNote: "Play Integrity・スコープ内の構成証明・検出アプリ",
       heroStock: "純正",
       heroStockNote: "その他のアプリ（既定）",
       appsCount: (shown, total) => `${total} 件中 ${shown} 件を表示`,
@@ -1243,7 +1245,7 @@
 
     document.getElementById("hero-headline").textContent = loading
       ? loadText
-      : (active ? strings.heroHeadline : strings.heroInactive);
+      : (active ? strings.heroHeadline : (s.statusLog.startsWith("Failed") ? strings.heroFailed : strings.heroInactive));
     document.getElementById("btn-hot-apply-top").textContent = strings.hotApply;
 
     document.getElementById("hero-grid").classList.toggle("hidden", loading || !active);
@@ -3582,7 +3584,9 @@
     document.getElementById("sheet-green-open-kernel").onclick = () => {
       closeSheet();
       document.querySelector('.nav-item[data-tab="settings"]').click();
-      document.getElementById("rkp-diag-card").scrollIntoView({ block: "center" });
+      const card = document.getElementById("rkp-diag-card");
+      card.scrollIntoView({ block: "center" });
+      card.focus({ preventScroll: true });
     };
     document.getElementById("sheet-backdrop").onclick = (ev) => {
       if (ev.target.id === "sheet-backdrop") closeSheet();

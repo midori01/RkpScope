@@ -628,8 +628,10 @@ rkpvb_unload_lkm() {
   fi
   rm -f "$RKPVB_AUTOLOAD_FLAG" "$RKPVB_BOOTING_FLAG" "$RKPVB_SAFE_FLAG" 2>/dev/null || true
   # Immediately disarm breakpoints and clear targets so rkpvb is completely inert
-  if [ -w "$RKPVB_ENABLE" ]; then
-    printf '0\n' > "$RKPVB_ENABLE" 2>/dev/null || true
+  if [ -w "$RKPVB_ENABLE" ] && ! printf '0\n' 2>/dev/null > "$RKPVB_ENABLE"; then
+    rm -f "$RKPVB_STOPPED_FLAG"
+    echo "Failed: could not turn rkpvb off" >&2
+    return 1
   fi
   if [ -w "$RKPVB_TARGETS" ]; then
     printf '\n' > "$RKPVB_TARGETS" 2>/dev/null || true

@@ -1,6 +1,6 @@
 {
-  "version": "1.14.0",
-  "versionCode": 11400,
-  "zipUrl": "https://github.com/midori01/RkpScope/releases/download/v1.14.0/RKP-Scope-1.14.0.zip",
+  "version": "2.0.0",
+  "versionCode": 20000,
+  "zipUrl": "https://github.com/midori01/RkpScope/releases/download/v2.0.0/RKP-Scope-2.0.0.zip",
   "changelog": "https://raw.githubusercontent.com/midori01/RkpScope/main/CHANGELOG.md"
 }

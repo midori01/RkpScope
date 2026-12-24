@@ -53,6 +53,11 @@ run_sh() {
   fi
 }
 
+# The Green RKP master switch is gone: keep it off for those who had turned it off.
+if grep -q '^green_vbstate=0' "$STATE_DIR/user.conf" 2>/dev/null; then
+  echo > "$STATE_DIR/user_green.list" && sed -i '/^green_vbstate=/d' "$STATE_DIR/user.conf"
+fi
+
 ui_print "- Scanning Pixel & GMS package scope..."
 run_sh "$MODPATH/post-fs-data.sh" --scan-apps >/dev/null 2>&1 || true
 
@@ -89,7 +94,7 @@ refresh_live_module() (
     if [ "$rc" != 0 ]; then
       for i in $items; do
         rm -rf "${LIVE_MODPATH:?}/$i"
-        [ ! -e "$old/$i" ] || cp -pR "$old/$i" "$LIVE_MODPATH/$i"
+        [ ! -e "$old/$i" ] || mv "$old/$i" "$LIVE_MODPATH/$i" || cp -pR "$old/$i" "$LIVE_MODPATH/$i"
       done
     fi
   fi

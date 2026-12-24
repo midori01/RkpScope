@@ -178,8 +178,9 @@ byte-identical to the update's library. Hot install is skipped while
 Disable StrongBox is applied in the current boot.
 
 Otherwise, when installed from the manager over a running module, the new WebUI
-and its scripts are still available right away, and the WebUI asks for the
-reboot that finishes the update.
+and its scripts are normally available right away, and the WebUI asks for the
+reboot that finishes the update. If they cannot be replaced, the old WebUI
+stays until the reboot.
 
 ## Why this is needed
 
