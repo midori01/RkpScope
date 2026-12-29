@@ -98,8 +98,8 @@ rewrite_list() {
   shift
   ensure_state_dir || return 1
   list_body=$("$RKPCTL" list-edit "$list_file" "$@") || return 1
-  # Without a green list the bundled defaults come back, so keep an empty one.
-  if [ -z "$list_body" ] && [ "$list_file" != "$GREEN_LIST" ]; then
+  # Without a green or stealth list the bundled defaults come back, so keep an empty one.
+  if [ -z "$list_body" ] && [ "$list_file" != "$GREEN_LIST" ] && [ "$list_file" != "$STEALTH_LIST" ]; then
     rm -f "$list_file"
   else
     write_file_atomic "$list_file" "$list_body
@@ -1281,7 +1281,8 @@ case "$cmd" in
     ;;
 
   reset-lists)
-    rm -f "$FULL_LIST" "$STEALTH_LIST" "$KEEP_LIST"
+    rm -f "$FULL_LIST" "$KEEP_LIST"
+    ensure_state_dir && write_file_atomic "$STEALTH_LIST" "" 0644
     ;;
 
   hot-apply)

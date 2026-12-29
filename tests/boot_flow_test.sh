@@ -240,7 +240,7 @@ live="$D/adb/modules/rkp_scope"; new="$TMP/new"
 for dir in "$live" "$new"; do
   mkdir -p "$dir"/{webroot,zygisk,bin,lib,lkm}
   for f in webroot/{index.html,styles.css,app.js} {asn1_rkp,webui_ctrl,post-fs-data,strongbox_off,action,uninstall}.sh \
-    bin/{rkpctl,omk_db_clean} kbtool.jar {detectors,user_green}.list zygisk/arm64-v8a.so lib/libomk_nosb.so module.prop; do
+    bin/{rkpctl,omk_db_clean} kbtool.jar {detectors,user_green,user_stealth}.list zygisk/arm64-v8a.so lib/libomk_nosb.so module.prop; do
     echo "${dir##*/}" > "$dir/$f"
   done
 done
@@ -275,7 +275,7 @@ same "update: Green RKP is switched off only once" "$(cat "$STATE/user_green.lis
 same "update: message" "$(tail -n 2 <<<"$out")" $'- The new WebUI is ready now. Reboot to finish the update.\nhot='
 same "update: kept until the reboot" "$(contents | grep -v ':new$')" \
   $'./bin/omk_db_clean:rkp_scope\n./lib/libomk_nosb.so:rkp_scope\n./module.prop:rkp_scope\n./zygisk/arm64-v8a.so:rkp_scope'
-same "update: new files" "$(contents | grep -c ':new$')" 13
+same "update: new files" "$(contents | grep -c ':new$')" 14
 [ ! -e "$live/.update" ] && [ ! -e "$live/.old" ] || fail "update left temporary files"
 cp "$new/zygisk/arm64-v8a.so" "$live/zygisk/"
 run update

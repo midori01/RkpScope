@@ -14,6 +14,8 @@ DETECTORS_FILE="$STATE_DIR/detectors.list"
 MOD_DETECTORS="$MODDIR/detectors.list"
 GREEN_LIST="$STATE_DIR/user_green.list"
 MOD_GREEN="$MODDIR/user_green.list"
+STEALTH_LIST="$STATE_DIR/user_stealth.list"
+MOD_STEALTH="$MODDIR/user_stealth.list"
 REAL_OMK_FILE="$STATE_DIR/real_omk_mfr"
 OMK_DIR="/data/misc/keystore/omk"
 OMK_MOD_DIR="/data/adb/modules/oh_my_keymint"
@@ -195,6 +197,10 @@ ${gms_block}"
   fi
   if [ ! -f "$GREEN_LIST" ] && [ -r "$MOD_GREEN" ]; then
     write_file_atomic "$GREEN_LIST" "$(cat "$MOD_GREEN")
+" 0644 || true
+  fi
+  if [ ! -f "$STEALTH_LIST" ] && [ -r "$MOD_STEALTH" ]; then
+    write_file_atomic "$STEALTH_LIST" "$(cat "$MOD_STEALTH")
 " 0644 || true
   fi
 }

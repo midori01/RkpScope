@@ -74,7 +74,7 @@ refresh_live_module() (
   staged="$LIVE_MODPATH/.update"
   old="$LIVE_MODPATH/.old"
   items="webroot lkm bin/rkpctl kbtool.jar asn1_rkp.sh webui_ctrl.sh post-fs-data.sh
-    strongbox_off.sh action.sh uninstall.sh detectors.list user_green.list"
+    strongbox_off.sh action.sh uninstall.sh detectors.list user_green.list user_stealth.list"
   cd "$MODPATH" && [ -s webroot/index.html ] && [ -s webroot/styles.css ] && [ -s webroot/app.js ] || exit 1
   rm -rf "$staged" "$old"
   mkdir -p "$staged/bin" "$old/bin" "$LIVE_MODPATH/bin" || exit 1

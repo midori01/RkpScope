@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.1
+
+- Added Honeypot Detector (`com.scdetector.app`) to the default `detectors.list` and to the default `user_green.list` in **DER** mode (`com.scdetector.app der`).
+- Added default `user_stealth.list` presets (`com.chunqiunativecheck`, `com.scdetector.app`, `com.reveny.nativecheck`, `luna.safe.luna`) so they default to restoring the stock manufacturer without hooks on fresh installs.
+- Seeded `user_stealth.list` only when absent and kept an empty file on clear/reset so removing the last entry or clearing custom rules does not resurrect the defaults on reboot.
+
 ## 2.0.0
 
 - Redesigned the WebUI with three tabs (**Apps**, **Keybox**, **Settings**) and a compact bottom bar. The former Scope tab is now the **Runtime status** card in Settings.
